@@ -10,5 +10,5 @@
     android:updatePeriodMillis="0"
     android:widgetCategory="home_screen"
     android:description="@string/widget_double_desc"
-    android:previewLayout="@layout/widget_double"
-    android:initialLayout="@layout/widget_double" />
+    android:previewLayout="@layout/widget_preview_double"
+    android:initialLayout="@layout/widget_clock" />
