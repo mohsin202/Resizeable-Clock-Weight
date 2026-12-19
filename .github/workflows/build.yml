@@ -21,9 +21,10 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # installs the Android SDK and accepts its licences (platform 37 / build-tools
-      # are then downloaded automatically by the Android Gradle Plugin)
-      - uses: android-actions/setup-android@v3
+      # Accept the Android SDK licences of the SDK that is already on the runner.
+      # (Platform 37 / build-tools are then downloaded automatically by the Android Gradle Plugin.)
+      - name: Accept Android SDK licences
+        run: yes | "$(ls -d $ANDROID_HOME/cmdline-tools/*/bin/sdkmanager | head -1)" --licenses > /dev/null || true
 
       - uses: gradle/actions/setup-gradle@v4
         with:
