@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">Resizeable Clock Weight</string>
+    <string name="widget_single_name">Resizeable Clock – single line</string>
+    <string name="widget_double_name">Resizeable Clock – double line</string>
+    <string name="widget_single_desc">Time on one line, e.g. 02:15</string>
+    <string name="widget_double_desc">Hour on top, minutes below</string>
+    <string name="how_to">Long-press the home screen → Widgets → Resizeable Clock Weight, then drag a widget out. Long-press the widget to resize it.</string>
+</resources>
