@@ -1,0 +1,153 @@
+package mohsin.clock.resizeable;
+
+import android.graphics.Bitmap;
+import android.graphics.BlurMaskFilter;
+import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
+import android.graphics.Shader;
+
+/**
+ * Draws the time as monoline "glass" digits. Each digit is a skeleton (straight segments with
+ * rounded corners) that is stretched to fill its cell, while the STROKE WIDTH and the corner
+ * radius are chosen separately. So the digits can become tall, wide or small and still look
+ * like they were designed at exactly that size - the line thickness never gets distorted.
+ */
+final class DigitRenderer {
+
+    private DigitRenderer() {}
+
+    /** polyline = {closed(0/1), x0, y0, x1, y1, ...} in a 0..1 box */
+    private static float[][] glyph(char c) {
+        switch (c) {
+            case '0': return new float[][]{{1, 0, 0, 1, 0, 1, 1, 0, 1}};
+            case '1': return new float[][]{{0, .05f, .16f, .62f, 0, .62f, 1}};
+            case '2': return new float[][]{{0, 0, 0, 1, 0, 1, .5f, 0, .5f, 0, 1, 1, 1}};
+            case '3': return new float[][]{{0, 0, 0, 1, 0, 1, 1, 0, 1}, {0, .3f, .5f, 1, .5f}};
+            case '4': return new float[][]{{0, 0, 0, 0, .58f, 1, .58f}, {0, .72f, 0, .72f, 1}};
+            case '5': return new float[][]{{0, 1, 0, 0, 0, 0, .5f, 1, .5f, 1, 1, 0, 1}};
+            case '6': return new float[][]{{0, 1, 0, 0, 0, 0, 1, 1, 1, 1, .5f, 0, .5f}};
+            case '7': return new float[][]{{0, 0, 0, 1, 0, 1, 1}};
+            case '8': return new float[][]{{1, 0, 0, 1, 0, 1, 1, 0, 1}, {0, 0, .5f, 1, .5f}};
+            default:  return new float[][]{{0, 1, .5f, 0, .5f, 0, 0, 1, 0, 1, 1, 0, 1}}; // 9
+        }
+    }
+
+    /** rows: one string per line, e.g. {"02:15"} or {"02", "15"} */
+    static Bitmap render(String[] rows, int w, int h) {
+        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        int n = rows.length;
+        float gap = n > 1 ? 0.10f * h / n : 0f;
+        float rowH = (h - gap * (n - 1)) / n;
+        for (int i = 0; i < n; i++) {
+            drawRow(c, rows[i], 0f, i * (rowH + gap), w, rowH);
+        }
+        return bmp;
+    }
+
+    private static void drawRow(Canvas c, String text, float x, float y, float w, float h) {
+        int digits = 0, colons = 0;
+        for (int i = 0; i < text.length(); i++) {
+            if (text.charAt(i) == ':') colons++; else digits++;
+        }
+        float total = digits + colons * 0.30f + (text.length() - 1) * 0.22f;
+        float u = w / total;                                   // outer width of one digit
+        float s = 0.13f * (float) Math.sqrt(u * h);            // stroke width
+        s = Math.max(3f, Math.min(s, Math.min(0.27f * u, 0.27f * h)));
+        float wd = Math.max(1f, u - s);                        // skeleton box of a digit
+        float ht = Math.max(1f, h - s);
+        float r = 0.5f * Math.min(wd, ht * 0.5f);              // corner radius
+
+        Path path = new Path();
+        float cx = x;
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            if (ch == ':') {
+                float cw = 0.30f * u, mx = cx + cw / 2f;
+                float[] fr = {0.30f, 0.70f};
+                for (float f : fr) {
+                    path.moveTo(mx, y + s / 2f + ht * f);
+                    path.lineTo(mx, y + s / 2f + ht * f + 0.01f);
+                }
+                cx += cw + 0.22f * u;
+            } else {
+                for (float[] poly : glyph(ch)) {
+                    addPoly(path, poly, cx + s / 2f, y + s / 2f, wd, ht, r);
+                }
+                cx += u + 0.22f * u;
+            }
+        }
+
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeJoin(Paint.Join.ROUND);
+
+        // soft shadow
+        p.setStrokeWidth(s);
+        p.setColor(0x47000000);
+        p.setMaskFilter(new BlurMaskFilter(Math.max(2f, s * 0.12f), BlurMaskFilter.Blur.NORMAL));
+        c.save();
+        c.translate(0f, s * 0.15f);
+        c.drawPath(path, p);
+        c.restore();
+        p.setMaskFilter(null);
+
+        // bright glass rim
+        p.setColor(0xEBFFFFFF);
+        p.setStrokeWidth(s);
+        c.drawPath(path, p);
+
+        // translucent glass body (replaces the middle of the stroke, the rim stays)
+        float rim = Math.max(1.5f, s * 0.08f);
+        if (s - 2 * rim > 1f) {
+            p.setStrokeWidth(s - 2 * rim);
+            p.setShader(new LinearGradient(0, y, 0, y + h, 0xB8FFFFFF, 0x66FFFFFF, Shader.TileMode.CLAMP));
+            p.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC));
+            c.drawPath(path, p);
+        }
+    }
+
+    /** polyline with rounded corners (like CornerPathEffect, but computed explicitly) */
+    private static void addPoly(Path path, float[] poly, float ox, float oy, float wd, float ht, float r) {
+        boolean closed = poly[0] == 1f;
+        int n = (poly.length - 1) / 2;
+        float[] px = new float[n], py = new float[n];
+        for (int i = 0; i < n; i++) {
+            px[i] = ox + poly[1 + 2 * i] * wd;
+            py[i] = oy + poly[2 + 2 * i] * ht;
+        }
+        if (closed) {
+            for (int i = 0; i < n; i++) {
+                int a = (i + n - 1) % n, b = (i + 1) % n;
+                float[] q = corner(px[i], py[i], px[a], py[a], px[b], py[b], r);
+                if (i == 0) path.moveTo(q[2], q[3]); else path.lineTo(q[0], q[1]);
+                if (i != 0) path.quadTo(px[i], py[i], q[2], q[3]);
+            }
+            float[] q = corner(px[0], py[0], px[n - 1], py[n - 1], px[1], py[1], r);
+            path.lineTo(q[0], q[1]);
+            path.quadTo(px[0], py[0], q[2], q[3]);
+            path.close();
+        } else {
+            path.moveTo(px[0], py[0]);
+            for (int i = 1; i < n - 1; i++) {
+                float[] q = corner(px[i], py[i], px[i - 1], py[i - 1], px[i + 1], py[i + 1], r);
+                path.lineTo(q[0], q[1]);
+                path.quadTo(px[i], py[i], q[2], q[3]);
+            }
+            path.lineTo(px[n - 1], py[n - 1]);
+        }
+    }
+
+    /** points on the two edges next to corner P, at distance min(r, half edge) from P */
+    private static float[] corner(float x, float y, float ax, float ay, float bx, float by, float r) {
+        float d1 = (float) Math.hypot(ax - x, ay - y), d2 = (float) Math.hypot(bx - x, by - y);
+        float k = Math.min(r, Math.min(d1 / 2f, d2 / 2f));
+        return new float[]{x + (ax - x) / d1 * k, y + (ay - y) / d1 * k,
+                           x + (bx - x) / d2 * k, y + (by - y) / d2 * k};
+    }
+}
