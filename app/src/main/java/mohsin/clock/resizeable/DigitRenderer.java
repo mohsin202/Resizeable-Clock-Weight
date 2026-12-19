@@ -40,11 +40,15 @@ final class DigitRenderer {
     static Bitmap render(String[] rows, int w, int h) {
         Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
+        // keep a small free margin all around so the soft shadow is never cut off
+        float m = Math.max(4f, 0.03f * Math.max(w, h));
+        float iw = w - 2 * m, ih = h - 2 * m;
+        c.translate(m, m);
         int n = rows.length;
-        float gap = n > 1 ? 0.10f * h / n : 0f;
-        float rowH = (h - gap * (n - 1)) / n;
+        float gap = n > 1 ? 0.10f * ih / n : 0f;
+        float rowH = (ih - gap * (n - 1)) / n;
         for (int i = 0; i < n; i++) {
-            drawRow(c, rows[i], 0f, i * (rowH + gap), w, rowH);
+            drawRow(c, rows[i], 0f, i * (rowH + gap), iw, rowH);
         }
         return bmp;
     }

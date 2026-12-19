@@ -20,7 +20,7 @@ import java.util.Locale;
 final class ClockUpdater {
 
     static final String ACTION_TICK = "mohsin.clock.resizeable.TICK";
-    private static final float PADDING_DP = 10f;   // same as android:padding in widget_clock.xml
+    private static final float PADDING_DP = 4f;    // same as android:padding in widget_clock.xml
 
     private ClockUpdater() {}
 
