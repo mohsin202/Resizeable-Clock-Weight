@@ -8,6 +8,8 @@ import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Matrix;
 import android.graphics.Path;
+import android.graphics.PathMeasure;
+import android.graphics.RectF;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.PorterDuff;
@@ -120,6 +122,43 @@ final class DigitRenderer {
     }
 
     /** Digits taken from the phone's system font, stretched to fill the cell (strokes stretch with them). */
+    // Where each system digit may be stretched without making a stroke thicker or thinner:
+    // only inside these bands (fractions of the digit's height / width), where the strokes just get longer.
+    private static final float[][][] SYS_Y = {
+            {{.30f, .70f}},                 // 0
+            {{.35f, 1f}},                   // 1
+            {{.45f, .80f}},                 // 2
+            {{.18f, .40f}, {.60f, .82f}},   // 3
+            {{.05f, .58f}, {.80f, 1f}},     // 4
+            {{.15f, .40f}, {.65f, .85f}},   // 5
+            {{.25f, .50f}},                 // 6
+            {{.20f, .95f}},                 // 7
+            {{.18f, .40f}, {.60f, .82f}},   // 8
+            {{.50f, .78f}}                  // 9
+    };
+    private static final float[][] SYS_X_DEFAULT = {{.30f, .65f}};
+    private static final float[][] SYS_X_ONE = {};
+    private static final float[][] SYS_X_FOUR = {{.10f, .50f}};
+
+    private static float[][] sysX(char d) {
+        return d == '1' ? SYS_X_ONE : d == '4' ? SYS_X_FOUR : SYS_X_DEFAULT;
+    }
+
+    /** natural position (already scaled by k, relative to the glyph's start) -> stretched position */
+    private static float stretch(float nat, float natLen, float[][] zones, float extra) {
+        if (zones.length == 0 || extra <= 0f || natLen <= 0f) return nat;
+        float total = 0f;
+        for (float[] z : zones) total += z[1] - z[0];
+        float f = nat / natLen, add = 0f;
+        for (float[] z : zones) {
+            float len = z[1] - z[0];
+            float covered = Math.max(0f, Math.min(1f, (f - z[0]) / len)) * len;
+            add += extra * covered / total;
+        }
+        return nat + add;
+    }
+
+    /** Digits from the phone's system font. The shape is the font's own; thickness is the same constant everywhere. */
     private static void drawSystemRow(Canvas c, String text, float x, float y, float w, float h, Style st) {
         int digits = 0, colons = 0;
         for (int i = 0; i < text.length(); i++) {
@@ -127,50 +166,96 @@ final class DigitRenderer {
         }
         float total = digits + colons * 0.30f + (text.length() - 1) * 0.22f;
         float u = w / total;
-        // line thickness: exactly the same rule as the default digits, so it is equal on every side
+        // line thickness: exactly the same rule as the default digits
         float sd = 0.13f * (float) Math.sqrt(u * h);
         sd = Math.max(3f, Math.min(sd, Math.min(0.27f * u, 0.27f * h)));
 
-        // Take the THINNEST weight of the phone's font as a skeleton, stretch it to the cell, and then
-        // thicken it by a constant amount. The stretch only moves the skeleton; the thickness comes
-        // from the constant stroke, so it is the same left, right, top and bottom.
         Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
         Typeface tf;
-        try { tf = Typeface.create("sans-serif-thin", Typeface.NORMAL); } catch (Throwable t) { tf = Typeface.DEFAULT; }
+        try { tf = Typeface.create("sans-serif-light", Typeface.NORMAL); } catch (Throwable t) { tf = Typeface.DEFAULT; }
         tp.setTypeface(tf != null ? tf : Typeface.DEFAULT);
         tp.setTextSize(200f);
         Rect zb = new Rect();
         tp.getTextBounds("0", 0, 1, zb);
         float dH = Math.max(1f, zb.height());
-        float maxAdv = 1f;
-        for (char d = '0'; d <= '9'; d++) maxAdv = Math.max(maxAdv, tp.measureText(String.valueOf(d)));
+        Path lp = new Path();
+        tp.getTextPath("l", 0, 1, 0f, 0f, lp);
+        RectF lb = new RectF();
+        lp.computeBounds(lb, true);
+        float stem = Math.max(1f, lb.width());
+        float wn = 1f;
+        Path[] gl = new Path[10];
+        RectF[] gb = new RectF[10];
+        for (int d = 0; d < 10; d++) {
+            gl[d] = new Path();
+            tp.getTextPath(String.valueOf((char) ('0' + d)), 0, 1, 0f, 0f, gl[d]);
+            gb[d] = new RectF();
+            gl[d].computeBounds(gb[d], true);
+            wn = Math.max(wn, gb[d].width());
+        }
 
-        float sx = Math.max(0.01f, (u - sd)) / maxAdv, sy = Math.max(1f, (h - sd)) / dH;
+        // uniform scale k: stems get as thick as the stroke allows, the digit still fits its cell;
+        // anything still missing to reach the stroke thickness is added evenly all around
+        float k = sd / stem;
+        if (wn > stem) k = Math.min(k, (u - sd) / (wn - stem));
+        if (dH > stem) k = Math.min(k, (h - sd) / (dH - stem));
+        k = Math.max(0.01f, k);
+        float extra = Math.max(0f, sd - k * stem);
+        float boxW = Math.max(1f, u - extra), boxH = Math.max(1f, h - extra);
+        float natH = k * dH;
+        float extraY = Math.max(0f, boxH - natH);
 
         Paint thick = new Paint(Paint.ANTI_ALIAS_FLAG);
         thick.setStyle(Paint.Style.FILL_AND_STROKE);
         thick.setStrokeJoin(Paint.Join.ROUND);
         thick.setStrokeCap(Paint.Cap.ROUND);
-        thick.setStrokeWidth(sd * 0.9f);
+        thick.setStrokeWidth(Math.max(0.01f, extra));
 
         Path path = new Path();
         float cx = x;
         for (int i = 0; i < text.length(); i++) {
             char ch = text.charAt(i);
-            String t = String.valueOf(ch);
-            Path gp = new Path();
-            tp.getTextPath(t, 0, 1, 0f, 0f, gp);
-            float adv = tp.measureText(t);
-            float cell = ch == ':' ? 0.30f * u : u;
-            Matrix m = new Matrix();
-            m.setScale(sx, sy);
-            m.postTranslate(cx + (cell - adv * sx) / 2f, y + sd / 2f - zb.top * sy);
-            gp.transform(m);
+            if (ch == ':') {
+                float cw = 0.30f * u, mx = cx + cw / 2f;
+                for (float f : new float[]{0.30f, 0.70f}) {
+                    path.addCircle(mx, y + sd / 2f + (h - sd) * f, sd / 2f, Path.Direction.CW);
+                }
+                cx += cw + 0.22f * u;
+                continue;
+            }
+            int d = Math.max(0, Math.min(9, ch - '0'));
+            float[][] zy = SYS_Y[d], zx = sysX(ch);
+            float natW = k * gb[d].width();
+            float extraX = zx.length == 0 ? 0f : Math.max(0f, boxW - natW);
+            float outW = natW + extraX;
+            float ox = cx + extra / 2f + (boxW - outW) / 2f;
+            float oy = y + extra / 2f;
+
             Path fat = new Path();
-            thick.getFillPath(gp, fat);
+            PathMeasure pm = new PathMeasure(gl[d], false);
+            do {
+                float len = pm.getLength();
+                if (len <= 0f) continue;
+                int n = Math.max(8, (int) Math.ceil(len / 1.5f));
+                float[] pos = new float[2];
+                for (int j = 0; j < n; j++) {
+                    pm.getPosTan(len * j / n, pos, null);
+                    float px = stretch(k * (pos[0] - gb[d].left), natW, zx, extraX) + ox;
+                    float py = stretch(k * (pos[1] - zb.top), natH, zy, extraY) + oy;
+                    if (j == 0) fat.moveTo(px, py); else fat.lineTo(px, py);
+                }
+                fat.close();
+            } while (pm.nextContour());
+
+            Path glyphOut = fat;
+            if (extra > 0.5f) {
+                Path t2 = new Path();
+                thick.getFillPath(fat, t2);
+                glyphOut = t2;
+            }
             Path merged = new Path();       // one clean outline per glyph
-            path.addPath(merged.op(fat, fat, Path.Op.UNION) ? merged : fat);
-            cx += cell + 0.22f * u;
+            path.addPath(merged.op(glyphOut, glyphOut, Path.Op.UNION) ? merged : glyphOut);
+            cx += u + 0.22f * u;
         }
 
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
