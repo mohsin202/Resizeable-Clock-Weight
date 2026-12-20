@@ -30,7 +30,7 @@ final class DigitRenderer {
         final int type, color;
         final boolean shadow;
         final boolean system;      // true = the phone's own font, drawn from its outlines
-        final String glyphs;       // "default", "geo" (same digits, constant corner radius) or "roboto"
+        final String glyphs;       // "default", "geo" (same digits, constant corner radius), "roboto" or "roboto2"
 
         private Style(int type, int color, boolean shadow, boolean system, String glyphs) {
             this.type = type; this.color = color; this.shadow = shadow; this.system = system; this.glyphs = glyphs;
@@ -47,16 +47,30 @@ final class DigitRenderer {
     /** polyline = {closed(0/1), x0, y0, x1, y1, ...} in a 0..1 box */
     private static float[][] glyph(char c, String set) {
         if ("roboto".equals(set)) return RobotoGlyphs.get(c);
+        if ("roboto2".equals(set)) return Roboto2Glyphs.get(c);
+        if ("geo".equals(set)) {
+            // geometric set: the open ends of 2, 3, 5, 6, 7 and 9 curl round (a short hooked end)
+            switch (c) {
+                case '2': return new float[][]{{0, 0, .26f, 0, 0, 1, 0, 1, .5f, 0, .5f, 0, 1, 1, 1}};
+                case '3': return new float[][]{{0, 0, .26f, 0, 0, 1, 0, 1, .5f, 0, .5f},
+                                               {0, 0, .74f, 0, 1, 1, 1, 1, .5f, 0, .5f}};
+                case '5': return new float[][]{{0, 1, 0, 0, 0, 0, .5f, 1, .5f, 1, 1, 0, 1, 0, .74f}};
+                case '6': return new float[][]{{0, 1, .26f, 1, 0, 0, 0, 0, 1, 1, 1, 1, .5f, 0, .5f}};
+                case '7': return new float[][]{{0, 0, .26f, 0, 0, 1, 0, 1, 1}};
+                case '9': return new float[][]{{0, 1, .5f, 0, .5f, 0, 0, 1, 0, 1, 1, 0, 1, 0, .74f}};
+                default: break;
+            }
+        }
         switch (c) {
             case '0': return new float[][]{{1, 0, 0, 1, 0, 1, 1, 0, 1}};
             case '1': return new float[][]{{0, .05f, .16f, .62f, 0, .62f, 1}};
             case '2': return new float[][]{{0, 0, 0, 1, 0, 1, .5f, 0, .5f, 0, 1, 1, 1}};
-            case '3': return new float[][]{{0, 0, 0, 1, 0, 1, 1, 0, 1}, {0, .3f, .5f, 1, .5f}};
+            case '3': return new float[][]{{0, 0, 0, 1, 0, 1, .5f, .05f, .5f}, {0, 0, 1, 1, 1, 1, .5f, .05f, .5f}};
             case '4': return new float[][]{{0, 0, 0, 0, .58f, 1, .58f}, {0, .72f, 0, .72f, 1}};
             case '5': return new float[][]{{0, 1, 0, 0, 0, 0, .5f, 1, .5f, 1, 1, 0, 1}};
             case '6': return new float[][]{{0, 1, 0, 0, 0, 0, 1, 1, 1, 1, .5f, 0, .5f}};
             case '7': return new float[][]{{0, 0, 0, 1, 0, 1, 1}};
-            case '8': return new float[][]{{1, 0, 0, 1, 0, 1, 1, 0, 1}, {0, 0, .5f, 1, .5f}};
+            case '8': return new float[][]{{1, 0, 0, 1, 0, 1, .5f, 0, .5f}, {1, 0, .5f, 1, .5f, 1, 1, 0, 1}};
             default:  return new float[][]{{0, 1, .5f, 0, .5f, 0, 0, 1, 0, 1, 1, 0, 1}}; // 9
         }
     }
@@ -238,6 +252,8 @@ final class DigitRenderer {
             // parts grow, until the radius reaches half the digit's width or height (then it is a pill shape)
             r = Math.min(2.0f * s, Math.min(0.5f * wd, 0.25f * ht));
         }
+        final boolean flat = "roboto2".equals(st.glyphs);     // Roboto 2: flat stroke ends, sharp-ish corners
+        if (flat) r = 0.4f * s;
 
         Path path = new Path();
         float cx = x;
@@ -247,8 +263,9 @@ final class DigitRenderer {
                 float cw = 0.30f * u, mx = cx + cw / 2f;
                 float[] fr = {0.30f, 0.70f};
                 for (float f : fr) {
-                    path.moveTo(mx, y + s / 2f + ht * f);
-                    path.lineTo(mx, y + s / 2f + ht * f + 0.01f);
+                    float cyy = y + s / 2f + ht * f;
+                    path.moveTo(mx, cyy - (flat ? s / 2f : 0f));
+                    path.lineTo(mx, cyy + (flat ? s / 2f : 0.01f));
                 }
                 cx += cw + 0.22f * u;
             } else {
@@ -261,7 +278,7 @@ final class DigitRenderer {
 
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setStyle(Paint.Style.STROKE);
-        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeCap(flat ? Paint.Cap.BUTT : Paint.Cap.ROUND);
         p.setStrokeJoin(Paint.Join.ROUND);
 
         float rim = Math.max(1.5f, s * 0.08f);
@@ -340,6 +357,7 @@ final class DigitRenderer {
     /** points on the two edges next to corner P, at distance min(r, half edge) from P */
     private static float[] corner(float x, float y, float ax, float ay, float bx, float by, float r) {
         float d1 = (float) Math.hypot(ax - x, ay - y), d2 = (float) Math.hypot(bx - x, by - y);
+        if (d1 < 0.0001f || d2 < 0.0001f) return new float[]{x, y, x, y};
         float k = Math.min(r, Math.min(d1 / 2f, d2 / 2f));
         return new float[]{x + (ax - x) / d1 * k, y + (ay - y) / d1 * k,
                            x + (bx - x) / d2 * k, y + (by - y) / d2 * k};
