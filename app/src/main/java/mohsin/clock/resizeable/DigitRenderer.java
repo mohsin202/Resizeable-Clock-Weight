@@ -3,6 +3,7 @@ package mohsin.clock.resizeable;
 import android.graphics.Bitmap;
 import android.graphics.BlurMaskFilter;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -19,6 +20,20 @@ import android.graphics.Shader;
 final class DigitRenderer {
 
     private DigitRenderer() {}
+
+    /** How the digits are painted. */
+    static final class Style {
+        static final int GLASS = 0, OUTLINE = 1, SOLID = 2;
+        final int type, color;
+        final boolean shadow;
+
+        private Style(int type, int color, boolean shadow) {
+            this.type = type; this.color = color; this.shadow = shadow;
+        }
+        static Style glass(boolean shadow)  { return new Style(GLASS, 0, shadow); }
+        static Style outline(boolean shadow) { return new Style(OUTLINE, 0, shadow); }
+        static Style solid(int color, boolean shadow) { return new Style(SOLID, color, shadow); }
+    }
 
     /** polyline = {closed(0/1), x0, y0, x1, y1, ...} in a 0..1 box */
     private static float[][] glyph(char c) {
@@ -37,7 +52,7 @@ final class DigitRenderer {
     }
 
     /** rows: one string per line, e.g. {"02:15"} or {"02", "15"} */
-    static Bitmap render(String[] rows, int w, int h) {
+    static Bitmap render(String[] rows, int w, int h, Style st) {
         Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
         // keep a small free margin all around so the soft shadow is never cut off
@@ -48,12 +63,12 @@ final class DigitRenderer {
         float gap = n > 1 ? 0.10f * ih / n : 0f;
         float rowH = (ih - gap * (n - 1)) / n;
         for (int i = 0; i < n; i++) {
-            drawRow(c, rows[i], 0f, i * (rowH + gap), iw, rowH);
+            drawRow(c, rows[i], 0f, i * (rowH + gap), iw, rowH, st);
         }
         return bmp;
     }
 
-    private static void drawRow(Canvas c, String text, float x, float y, float w, float h) {
+    private static void drawRow(Canvas c, String text, float x, float y, float w, float h, Style st) {
         int digits = 0, colons = 0;
         for (int i = 0; i < text.length(); i++) {
             if (text.charAt(i) == ':') colons++; else digits++;
@@ -91,27 +106,44 @@ final class DigitRenderer {
         p.setStrokeCap(Paint.Cap.ROUND);
         p.setStrokeJoin(Paint.Join.ROUND);
 
+        float rim = Math.max(1.5f, s * 0.08f);
+
         // soft shadow
-        p.setStrokeWidth(s);
-        p.setColor(0x47000000);
-        p.setMaskFilter(new BlurMaskFilter(Math.max(2f, s * 0.12f), BlurMaskFilter.Blur.NORMAL));
-        c.save();
-        c.translate(0f, s * 0.15f);
-        c.drawPath(path, p);
-        c.restore();
-        p.setMaskFilter(null);
+        if (st.shadow) {
+            int shadowAlpha = 0x47;
+            if (st.type == Style.SOLID) shadowAlpha = Math.round(0x47 * (Color.alpha(st.color) / 255f));
+            p.setStrokeWidth(s);
+            p.setColor(shadowAlpha << 24);
+            p.setMaskFilter(new BlurMaskFilter(Math.max(2f, s * 0.12f), BlurMaskFilter.Blur.NORMAL));
+            c.save();
+            c.translate(0f, s * 0.15f);
+            c.drawPath(path, p);
+            c.restore();
+            p.setMaskFilter(null);
+        }
+
+        if (st.type == Style.SOLID) {
+            p.setColor(st.color);
+            p.setStrokeWidth(s);
+            c.drawPath(path, p);
+            return;
+        }
 
         // bright glass rim
         p.setColor(0xEBFFFFFF);
         p.setStrokeWidth(s);
         c.drawPath(path, p);
 
-        // translucent glass body (replaces the middle of the stroke, the rim stays)
-        float rim = Math.max(1.5f, s * 0.08f);
         if (s - 2 * rim > 1f) {
             p.setStrokeWidth(s - 2 * rim);
-            p.setShader(new LinearGradient(0, y, 0, y + h, 0xB8FFFFFF, 0x66FFFFFF, Shader.TileMode.CLAMP));
-            p.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC));
+            if (st.type == Style.OUTLINE) {
+                // hollow: only the rim stays
+                p.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
+            } else {
+                // translucent glass body (replaces the middle of the stroke, the rim stays)
+                p.setShader(new LinearGradient(0, y, 0, y + h, 0xB8FFFFFF, 0x66FFFFFF, Shader.TileMode.CLAMP));
+                p.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC));
+            }
             c.drawPath(path, p);
         }
     }

@@ -1,0 +1,337 @@
+package mohsin.clock.resizeable;
+
+import android.appwidget.AppWidgetManager;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.transition.TransitionManager;
+import android.util.DisplayMetrics;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
+
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.color.DynamicColors;
+import com.google.android.material.color.MaterialColors;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * "Customisation" screen: opened when the widget is added and from the launcher's
+ * long-press menu (Edit / Reconfigure) on launchers that support it.
+ */
+public class ConfigActivity extends AppCompatActivity {
+
+    private interface Check { boolean on(); }
+
+    private static final int[] PRESET = {0xFFFFFFFF, 0xFF000000, 0xFFF44336, 0xFFFF9800, 0xFFFFEB3B,
+            0xFF4CAF50, 0xFF009688, 0xFF2196F3, 0xFF9C27B0, 0xFFE91E63};
+    private static final String[] PRESET_NAMES = {"White", "Black", "Red", "Orange", "Yellow",
+            "Green", "Teal", "Blue", "Purple", "Pink"};
+
+    private int widgetId = AppWidgetManager.INVALID_APPWIDGET_ID;
+    private int lines, mode, color;
+    private String font = "default";
+    private float wDp, hDp;
+    private PreviewView preview;
+    private final List<Runnable> updaters = new ArrayList<>();
+    private final List<View[]> sections = new ArrayList<>();   // {header, content}
+    private ViewGroup cardBody;
+
+    private int primary, onSurface, tileText;
+
+    private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+
+    @Override
+    protected void onCreate(Bundle b) {
+        DynamicColors.applyToActivityIfAvailable(this);
+        super.onCreate(b);
+
+        Bundle ex = getIntent().getExtras();
+        if (ex != null) widgetId = ex.getInt(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID);
+        setResult(RESULT_CANCELED, new Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId));
+        if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID) { finish(); return; }
+
+        AppWidgetManager m = AppWidgetManager.getInstance(this);
+        lines = Prefs.lines(this, widgetId, ClockUpdater.defaultLines(m, widgetId));
+        mode = Prefs.mode(this, widgetId);
+        color = Prefs.color(this, widgetId);
+        font = Prefs.font(this, widgetId);
+        float[] size = ClockUpdater.sizeDp(this, m, widgetId, lines);
+        wDp = size[0]; hDp = size[1];
+
+        primary = MaterialColors.getColor(this, com.google.android.material.R.attr.colorPrimary, 0xFF5E6D10);
+        onSurface = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface, 0xFF1B1C15);
+        tileText = onSurface;
+        int pageBg = MaterialColors.getColor(this, com.google.android.material.R.attr.colorSurfaceContainerHigh, 0xFFE7EBD3);
+        int cardBg = MaterialColors.getColor(this, com.google.android.material.R.attr.colorSurfaceContainerLow, 0xFFF0F2E1);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(pageBg);
+        scroll.setClipToPadding(false);
+        ViewCompat.setOnApplyWindowInsetsListener(scroll, (v, insets) -> {
+            Insets s = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            v.setPadding(0, s.top, 0, s.bottom);
+            return insets;
+        });
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(20), dp(16), dp(20), dp(32));
+        scroll.addView(col, new ViewGroup.LayoutParams(-1, -2));
+
+        TextView title = new TextView(this);
+        title.setText(R.string.customisation);
+        title.setTextSize(28);
+        title.setTextColor(primary);
+        col.addView(title, new LinearLayout.LayoutParams(-1, -2));
+
+        // preview shaped like this phone's screen
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        int pw = Math.round(dm.widthPixels * 0.50f);
+        int ph = Math.round(pw * (float) dm.heightPixels / dm.widthPixels);
+        preview = new PreviewView(this);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(pw, ph);
+        plp.gravity = Gravity.CENTER_HORIZONTAL;
+        plp.topMargin = dp(16);
+        col.addView(preview, plp);
+
+        MaterialButton save = new MaterialButton(this);
+        save.setText("Save");
+        save.setMinWidth(dp(140));
+        save.setOnClickListener(v -> save());
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-2, -2);
+        slp.gravity = Gravity.CENTER_HORIZONTAL;
+        slp.topMargin = dp(14); slp.bottomMargin = dp(20);
+        col.addView(save, slp);
+
+        MaterialCardView card = new MaterialCardView(this);
+        card.setRadius(dp(24));
+        card.setCardElevation(0);
+        card.setCardBackgroundColor(cardBg);
+        cardBody = new LinearLayout(this);
+        ((LinearLayout) cardBody).setOrientation(LinearLayout.VERTICAL);
+        card.addView(cardBody, new ViewGroup.LayoutParams(-1, -2));
+        col.addView(card, new LinearLayout.LayoutParams(-1, -2));
+
+        addSection("Style", buildStyle(), true);
+        addSection("Font", buildFont(), false);
+        addSection("Color", buildColor(), false);
+
+        TextView hint = new TextView(this);
+        hint.setText("If the time stops updating on the home screen:");
+        hint.setTextSize(13);
+        hint.setTextColor(onSurface);
+        hint.setPadding(dp(4), dp(24), dp(4), dp(8));
+        col.addView(hint);
+        LinearLayout row = new LinearLayout(this);
+        row.addView(helperButton("Battery: no restrictions", v -> openBattery()),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(helperButton("Autostart", v -> openAutostart()),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        col.addView(row);
+
+        setContentView(scroll);
+        refreshAll();
+    }
+
+    private MaterialButton helperButton(String text, View.OnClickListener l) {
+        MaterialButton bt = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        bt.setText(text);
+        bt.setAllCaps(false);
+        bt.setOnClickListener(l);
+        return bt;
+    }
+
+    // ---- sections -------------------------------------------------------------------------
+
+    private void addSection(String name, View content, boolean open) {
+        TextView header = new TextView(this);
+        header.setText(name);
+        header.setTextSize(16);
+        header.setTextColor(onSurface);
+        header.setPadding(dp(20), dp(16), dp(20), dp(16));
+        content.setVisibility(open ? View.VISIBLE : View.GONE);
+        final View[] pair = {header, content};
+        sections.add(pair);
+        header.setOnClickListener(v -> {
+            TransitionManager.beginDelayedTransition(cardBody);
+            boolean wasOpen = content.getVisibility() == View.VISIBLE;
+            for (View[] s : sections) s[1].setVisibility(View.GONE);
+            content.setVisibility(wasOpen ? View.GONE : View.VISIBLE);
+        });
+        cardBody.addView(header, new LinearLayout.LayoutParams(-1, -2));
+        cardBody.addView(content, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private View buildStyle() {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_HORIZONTAL);
+        row.setPadding(dp(8), 0, dp(8), dp(16));
+        row.addView(tile(sample(new String[]{"04:46"}, 64, 84), "Single Line", () -> lines == 1, () -> lines = 1), tileLp());
+        row.addView(tile(sample(new String[]{"04", "46"}, 84, 84), "Double Line", () -> lines == 2, () -> lines = 2), tileLp());
+        return row;
+    }
+
+    private View buildFont() {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_HORIZONTAL);
+        row.setPadding(dp(8), 0, dp(8), dp(16));
+        // only the built-in font exists for now; more fonts (System, Roboto, ...) get added to this row later
+        row.addView(tile(sample(new String[]{"04:46"}, 64, 84), "Default", () -> "default".equals(font), () -> font = "default"), tileLp());
+        return row;
+    }
+
+    private View buildColor() {
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(this);
+        row.setPadding(dp(12), 0, dp(12), dp(16));
+        hs.addView(row);
+
+        row.addView(dot("Glass", ColorDotView.GLASS, 0, () -> mode == Prefs.MODE_GLASS,
+                () -> mode = Prefs.MODE_GLASS, null));
+        row.addView(dot("Transparent", ColorDotView.TRANSPARENT, 0, () -> mode == Prefs.MODE_TRANSPARENT,
+                () -> mode = Prefs.MODE_TRANSPARENT, null));
+        row.addView(dot("Material", ColorDotView.SOLID, Prefs.materialColor(this), () -> mode == Prefs.MODE_MATERIAL,
+                () -> mode = Prefs.MODE_MATERIAL, null));
+        for (int i = 0; i < PRESET.length; i++) {
+            final int c = PRESET[i];
+            row.addView(dot(PRESET_NAMES[i], ColorDotView.SOLID, c,
+                    () -> mode == Prefs.MODE_SOLID && color == c,
+                    () -> { mode = Prefs.MODE_SOLID; color = c; }, null));
+        }
+        final ColorDotView[] pickDot = new ColorDotView[1];
+        row.addView(dot("Pick", ColorDotView.PICK, 0, () -> mode == Prefs.MODE_SOLID && !isPreset(color),
+                null, pickDot));
+        pickDot[0].setOnClickListener(v ->
+                ColorPickerDialog.show(this, isPreset(color) ? 0xFFFF0000 : color, c -> {
+                    mode = Prefs.MODE_SOLID; color = c; refreshAll();
+                }));
+        updaters.add(() -> pickDot[0].setCenterColor(mode == Prefs.MODE_SOLID && !isPreset(color) ? color : 0));
+        return hs;
+    }
+
+    private boolean isPreset(int c) {
+        for (int p : PRESET) if (p == c) return true;
+        return false;
+    }
+
+    // ---- building blocks ------------------------------------------------------------------
+
+    private LinearLayout.LayoutParams tileLp() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(120), -2);
+        lp.setMargins(dp(8), 0, dp(8), 0);
+        return lp;
+    }
+
+    private Bitmap sample(String[] rows, int wDp, int hDp) {
+        return DigitRenderer.render(rows, dp(wDp), dp(hDp), DigitRenderer.Style.solid(0xFF1B1C15, false));
+    }
+
+    private View tile(Bitmap bmp, String label, Check sel, Runnable pick) {
+        MaterialCardView card = new MaterialCardView(this);
+        card.setRadius(dp(16));
+        card.setCardElevation(0);
+        card.setCardBackgroundColor(Color.TRANSPARENT);
+        card.setStrokeColor(primary);
+        card.setStrokeWidth(0);
+        card.setClickable(true);
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setGravity(Gravity.CENTER_HORIZONTAL);
+        l.setPadding(dp(8), dp(10), dp(8), dp(10));
+        ImageView iv = new ImageView(this);
+        iv.setImageBitmap(bmp);
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        l.addView(iv, new LinearLayout.LayoutParams(dp(96), dp(96)));
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setTextSize(13);
+        t.setTextColor(tileText);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, dp(6), 0, 0);
+        l.addView(t);
+        card.addView(l);
+        card.setOnClickListener(v -> { pick.run(); refreshAll(); });
+        updaters.add(() -> card.setStrokeWidth(sel.on() ? dp(2) : 0));
+        return card;
+    }
+
+    private View dot(String label, int kind, int c, Check sel, Runnable pick, ColorDotView[] out) {
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.setGravity(Gravity.CENTER_HORIZONTAL);
+        item.setPadding(dp(6), dp(4), dp(6), dp(4));
+        ColorDotView d = new ColorDotView(this);
+        d.set(kind, c, primary);
+        item.addView(d, new LinearLayout.LayoutParams(dp(52), dp(52)));
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setTextSize(12);
+        t.setTextColor(onSurface);
+        t.setGravity(Gravity.CENTER);
+        item.addView(t, new LinearLayout.LayoutParams(dp(64), -2));
+        if (pick != null) item.setOnClickListener(v -> { pick.run(); refreshAll(); });
+        if (out != null) { out[0] = d; item.setClickable(false); d.setClickable(true); }
+        updaters.add(() -> d.setSelectedState(sel.on()));
+        return item;
+    }
+
+    private void refreshAll() {
+        for (Runnable r : updaters) r.run();
+        preview.update(lines, Prefs.style(this, mode, color, true), wDp, hDp);
+    }
+
+    // ---- actions --------------------------------------------------------------------------
+
+    private void save() {
+        Prefs.save(this, widgetId, lines, mode, color, font);
+        AppWidgetManager m = AppWidgetManager.getInstance(this);
+        try { ClockUpdater.update(this, m, widgetId); } catch (Throwable ignored) { }
+        ClockUpdater.reschedule(this);
+        setResult(RESULT_OK, new Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId));
+        finish();
+    }
+
+    private void openBattery() {
+        try {
+            startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (Exception e) {
+            try { startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); }
+            catch (Exception ignored) { openAppDetails(); }
+        }
+    }
+
+    private void openAutostart() {
+        try {
+            startActivity(new Intent().setComponent(new ComponentName("com.miui.securitycenter",
+                    "com.miui.permcenter.autostart.AutoStartManagementActivity")));
+        } catch (Exception e) {
+            openAppDetails();
+        }
+    }
+
+    private void openAppDetails() {
+        try {
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (Exception ignored) { }
+    }
+}
