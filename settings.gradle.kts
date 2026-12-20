@@ -1,4 +1,4 @@
 pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
 dependencyResolutionManagement { repositories { google(); mavenCentral() } }
-rootProject.name = "ResizeableClockWeight"
+rootProject.name = "ResizeableClockWidget"
 include(":app")
