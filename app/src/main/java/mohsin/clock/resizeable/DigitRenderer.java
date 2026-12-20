@@ -29,29 +29,24 @@ final class DigitRenderer {
         static final int GLASS = 0, OUTLINE = 1, SOLID = 2;
         final int type, color;
         final boolean shadow;
-        final boolean system;      // true = the phone's own font instead of the built-in monoline digits
-        final boolean roboto;      // true = single-line digits traced from Roboto
-        final boolean nunito;      // true = single-line digits traced from Nunito (rounded look)
-        final boolean inter;       // true = single-line digits traced from Inter (very close to the iPhone look)
+        final boolean system;      // true = the phone's own font, drawn from its outlines
+        final String glyphs;       // "default", "geo" (same digits, constant corner radius) or "roboto"
 
-        private Style(int type, int color, boolean shadow, boolean system, boolean roboto, boolean inter, boolean nunito) {
-            this.nunito = nunito;
-            this.type = type; this.color = color; this.shadow = shadow; this.system = system; this.roboto = roboto; this.inter = inter;
+        private Style(int type, int color, boolean shadow, boolean system, String glyphs) {
+            this.type = type; this.color = color; this.shadow = shadow; this.system = system; this.glyphs = glyphs;
         }
-        private Style(int type, int color, boolean shadow) { this(type, color, shadow, false, false, false, false); }
+        private Style(int type, int color, boolean shadow) { this(type, color, shadow, false, "default"); }
 
-        /** same look, with the font chosen in the Customisation screen ("default" or "system") */
-        Style font(String f) { return new Style(type, color, shadow, "system".equals(f), "roboto".equals(f), "inter".equals(f), "nunito".equals(f)); }
+        /** same look, with the font chosen in the Customisation screen */
+        Style font(String f) { return new Style(type, color, shadow, "system".equals(f), f == null ? "default" : f); }
         static Style glass(boolean shadow)  { return new Style(GLASS, 0, shadow); }
         static Style outline(boolean shadow) { return new Style(OUTLINE, 0, shadow); }
         static Style solid(int color, boolean shadow) { return new Style(SOLID, color, shadow); }
     }
 
     /** polyline = {closed(0/1), x0, y0, x1, y1, ...} in a 0..1 box */
-    private static float[][] glyph(char c, boolean roboto, boolean inter, boolean nunito) {
-        if (nunito) return NunitoGlyphs.get(c);
-        if (roboto) return RobotoGlyphs.get(c);
-        if (inter) return InterGlyphs.get(c);
+    private static float[][] glyph(char c, String set) {
+        if ("roboto".equals(set)) return RobotoGlyphs.get(c);
         switch (c) {
             case '0': return new float[][]{{1, 0, 0, 1, 0, 1, 1, 0, 1}};
             case '1': return new float[][]{{0, .05f, .16f, .62f, 0, .62f, 1}};
@@ -238,6 +233,11 @@ final class DigitRenderer {
         float wd = Math.max(1f, u - s);                        // skeleton box of a digit
         float ht = Math.max(1f, h - s);
         float r = 0.5f * Math.min(wd, ht * 0.5f);              // corner radius
+        if ("geo".equals(st.glyphs)) {
+            // geometric style: corners keep a fixed radius (about 2 stroke widths) while the straight
+            // parts grow, until the radius reaches half the digit's width or height (then it is a pill shape)
+            r = Math.min(2.0f * s, Math.min(0.5f * wd, 0.25f * ht));
+        }
 
         Path path = new Path();
         float cx = x;
@@ -252,7 +252,7 @@ final class DigitRenderer {
                 }
                 cx += cw + 0.22f * u;
             } else {
-                for (float[] poly : glyph(ch, st.roboto, st.inter, st.nunito)) {
+                for (float[] poly : glyph(ch, st.glyphs)) {
                     addPoly(path, poly, cx + s / 2f, y + s / 2f, wd, ht, r);
                 }
                 cx += u + 0.22f * u;

@@ -207,15 +207,16 @@ public class ConfigActivity extends AppCompatActivity {
     }
 
     private View buildFont() {
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
         LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_HORIZONTAL);
         row.setPadding(dp(8), 0, dp(8), dp(16));
+        hs.addView(row);
         row.addView(tile(sample(new String[]{"04:46"}, 64, 84), "Default", () -> "default".equals(font), () -> font = "default"), tileLp());
         row.addView(tile(sample(new String[]{"04:46"}, 64, 84, "system"), "System", () -> "system".equals(font), () -> font = "system"), tileLp());
         row.addView(tile(sample(new String[]{"04:46"}, 64, 84, "roboto"), "Roboto", () -> "roboto".equals(font), () -> font = "roboto"), tileLp());
-        row.addView(tile(sample(new String[]{"04:46"}, 64, 84, "inter"), "iPhone-like", () -> "inter".equals(font), () -> font = "inter"), tileLp());
-        row.addView(tile(sample(new String[]{"04:46"}, 64, 84, "nunito"), "Nunito", () -> "nunito".equals(font), () -> font = "nunito"), tileLp());
-        return row;
+        row.addView(tile(sample(new String[]{"04", "46"}, 84, 84, "geo"), "Geometric", () -> "geo".equals(font), () -> font = "geo"), tileLp());
+        return hs;
     }
 
     private View buildColor() {
