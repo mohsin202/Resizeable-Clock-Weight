@@ -121,8 +121,23 @@ final class DigitRenderer {
 
     /** Digits taken from the phone's system font, stretched to fill the cell (strokes stretch with them). */
     private static void drawSystemRow(Canvas c, String text, float x, float y, float w, float h, Style st) {
+        int digits = 0, colons = 0;
+        for (int i = 0; i < text.length(); i++) {
+            if (text.charAt(i) == ':') colons++; else digits++;
+        }
+        float total = digits + colons * 0.30f + (text.length() - 1) * 0.22f;
+        float u = w / total;
+        // line thickness: exactly the same rule as the default digits, so it is equal on every side
+        float sd = 0.13f * (float) Math.sqrt(u * h);
+        sd = Math.max(3f, Math.min(sd, Math.min(0.27f * u, 0.27f * h)));
+
+        // Take the THINNEST weight of the phone's font as a skeleton, stretch it to the cell, and then
+        // thicken it by a constant amount. The stretch only moves the skeleton; the thickness comes
+        // from the constant stroke, so it is the same left, right, top and bottom.
         Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
-        tp.setTypeface(Typeface.DEFAULT);
+        Typeface tf;
+        try { tf = Typeface.create("sans-serif-thin", Typeface.NORMAL); } catch (Throwable t) { tf = Typeface.DEFAULT; }
+        tp.setTypeface(tf != null ? tf : Typeface.DEFAULT);
         tp.setTextSize(200f);
         Rect zb = new Rect();
         tp.getTextBounds("0", 0, 1, zb);
@@ -130,13 +145,13 @@ final class DigitRenderer {
         float maxAdv = 1f;
         for (char d = '0'; d <= '9'; d++) maxAdv = Math.max(maxAdv, tp.measureText(String.valueOf(d)));
 
-        int digits = 0, colons = 0;
-        for (int i = 0; i < text.length(); i++) {
-            if (text.charAt(i) == ':') colons++; else digits++;
-        }
-        float total = digits + colons * 0.30f + (text.length() - 1) * 0.22f;
-        float u = w / total;
-        float sx = u / maxAdv, sy = h / dH;
+        float sx = Math.max(0.01f, (u - sd)) / maxAdv, sy = Math.max(1f, (h - sd)) / dH;
+
+        Paint thick = new Paint(Paint.ANTI_ALIAS_FLAG);
+        thick.setStyle(Paint.Style.FILL_AND_STROKE);
+        thick.setStrokeJoin(Paint.Join.ROUND);
+        thick.setStrokeCap(Paint.Cap.ROUND);
+        thick.setStrokeWidth(sd * 0.9f);
 
         Path path = new Path();
         float cx = x;
@@ -149,14 +164,17 @@ final class DigitRenderer {
             float cell = ch == ':' ? 0.30f * u : u;
             Matrix m = new Matrix();
             m.setScale(sx, sy);
-            m.postTranslate(cx + (cell - adv * sx) / 2f, y - zb.top * sy);
+            m.postTranslate(cx + (cell - adv * sx) / 2f, y + sd / 2f - zb.top * sy);
             gp.transform(m);
-            path.addPath(gp);
+            Path fat = new Path();
+            thick.getFillPath(gp, fat);
+            Path merged = new Path();       // one clean outline per glyph
+            path.addPath(merged.op(fat, fat, Path.Op.UNION) ? merged : fat);
             cx += cell + 0.22f * u;
         }
 
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        float rim = Math.max(1.5f, 0.012f * Math.min(w, h));
+        float rim = Math.max(1.5f, sd * 0.08f);
 
         if (st.shadow) {
             int shadowAlpha = 0x47;
@@ -177,17 +195,27 @@ final class DigitRenderer {
             c.drawPath(path, p);
             return;
         }
-        if (st.type == Style.GLASS) {
-            p.setStyle(Paint.Style.FILL);
+        // glass body replaces what is underneath (so the shadow doesn't show through); outline clears it
+        p.setStyle(Paint.Style.FILL);
+        if (st.type == Style.OUTLINE) {
+            p.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
+        } else {
             p.setShader(new LinearGradient(0, y, 0, y + h, 0xB8FFFFFF, 0x66FFFFFF, Shader.TileMode.CLAMP));
-            c.drawPath(path, p);
-            p.setShader(null);
+            p.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC));
         }
+        c.drawPath(path, p);
+        p.setShader(null);
+        p.setXfermode(null);
+
+        // bright rim, only on the inside edge of the outline
+        c.save();
+        c.clipPath(path);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeJoin(Paint.Join.ROUND);
-        p.setStrokeWidth(rim);
+        p.setStrokeWidth(rim * 2f);
         p.setColor(0xEBFFFFFF);
         c.drawPath(path, p);
+        c.restore();
     }
 
     private static void drawRow(Canvas c, String text, float x, float y, float w, float h, Style st) {
