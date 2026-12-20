@@ -212,6 +212,7 @@ public class ConfigActivity extends AppCompatActivity {
         row.setPadding(dp(8), 0, dp(8), dp(16));
         row.addView(tile(sample(new String[]{"04:46"}, 64, 84), "Default", () -> "default".equals(font), () -> font = "default"), tileLp());
         row.addView(tile(sample(new String[]{"04:46"}, 64, 84, "system"), "System", () -> "system".equals(font), () -> font = "system"), tileLp());
+        row.addView(tile(sample(new String[]{"04:46"}, 64, 84, "roboto"), "Roboto", () -> "roboto".equals(font), () -> font = "roboto"), tileLp());
         return row;
     }
 
