@@ -31,22 +31,27 @@ final class DigitRenderer {
         final boolean shadow;
         final boolean system;      // true = the phone's own font instead of the built-in monoline digits
         final boolean roboto;      // true = single-line digits traced from Roboto
+        final boolean nunito;      // true = single-line digits traced from Nunito (rounded look)
+        final boolean inter;       // true = single-line digits traced from Inter (very close to the iPhone look)
 
-        private Style(int type, int color, boolean shadow, boolean system, boolean roboto) {
-            this.type = type; this.color = color; this.shadow = shadow; this.system = system; this.roboto = roboto;
+        private Style(int type, int color, boolean shadow, boolean system, boolean roboto, boolean inter, boolean nunito) {
+            this.nunito = nunito;
+            this.type = type; this.color = color; this.shadow = shadow; this.system = system; this.roboto = roboto; this.inter = inter;
         }
-        private Style(int type, int color, boolean shadow) { this(type, color, shadow, false, false); }
+        private Style(int type, int color, boolean shadow) { this(type, color, shadow, false, false, false, false); }
 
         /** same look, with the font chosen in the Customisation screen ("default" or "system") */
-        Style font(String f) { return new Style(type, color, shadow, "system".equals(f), "roboto".equals(f)); }
+        Style font(String f) { return new Style(type, color, shadow, "system".equals(f), "roboto".equals(f), "inter".equals(f), "nunito".equals(f)); }
         static Style glass(boolean shadow)  { return new Style(GLASS, 0, shadow); }
         static Style outline(boolean shadow) { return new Style(OUTLINE, 0, shadow); }
         static Style solid(int color, boolean shadow) { return new Style(SOLID, color, shadow); }
     }
 
     /** polyline = {closed(0/1), x0, y0, x1, y1, ...} in a 0..1 box */
-    private static float[][] glyph(char c, boolean roboto) {
+    private static float[][] glyph(char c, boolean roboto, boolean inter, boolean nunito) {
+        if (nunito) return NunitoGlyphs.get(c);
         if (roboto) return RobotoGlyphs.get(c);
+        if (inter) return InterGlyphs.get(c);
         switch (c) {
             case '0': return new float[][]{{1, 0, 0, 1, 0, 1, 1, 0, 1}};
             case '1': return new float[][]{{0, .05f, .16f, .62f, 0, .62f, 1}};
@@ -247,7 +252,7 @@ final class DigitRenderer {
                 }
                 cx += cw + 0.22f * u;
             } else {
-                for (float[] poly : glyph(ch, st.roboto)) {
+                for (float[] poly : glyph(ch, st.roboto, st.inter, st.nunito)) {
                     addPoly(path, poly, cx + s / 2f, y + s / 2f, wd, ht, r);
                 }
                 cx += u + 0.22f * u;
