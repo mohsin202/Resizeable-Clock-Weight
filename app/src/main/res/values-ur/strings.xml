@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="w_clear">صاف آسمان</string>
+    <string name="w_mostly_clear">زیادہ تر صاف</string>
+    <string name="w_partly_cloudy">جزوی ابر آلود</string>
+    <string name="w_overcast">ابر آلود</string>
+    <string name="w_fog">دھند</string>
+    <string name="w_drizzle">پھوار</string>
+    <string name="w_rain">بارش</string>
+    <string name="w_snow">برف باری</string>
+    <string name="w_showers">بوچھاڑ</string>
+    <string name="w_snow_showers">برفانی بوچھاڑ</string>
+    <string name="w_thunder">گرج چمک</string>
+    <string name="need_location">موسم کے لیے لوکیشن کی اجازت ضروری ہے</string>
+    <string name="no_location">ابھی لوکیشن دستیاب نہیں - ایک بار میپس کھولیں، پھر دوبارہ کوشش کریں</string>
+    <string name="weather_failed">موسم ڈاؤنلوڈ نہیں ہو سکا</string>
+</resources>
