@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Material You: on Android 12+ the colours come from the wallpaper (DynamicColors),
+         these values are the fallback for older phones. -->
+    <style name="Theme.ResizeableClock" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">#5E6D10</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#DDE8A0</item>
+        <item name="colorOnPrimaryContainer">#1A2000</item>
+        <item name="colorSurfaceContainerLow">#F0F2E1</item>
+        <item name="colorSurfaceContainerHigh">#E7EBD3</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>
