@@ -2,6 +2,7 @@ package mohsin.clock.resizeable;
 
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.os.Bundle;
 
@@ -12,8 +13,10 @@ public abstract class ClockWidgetBase extends AppWidgetProvider {
 
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
+        BroadcastReceiver.PendingResult pr = goAsync();
         ClockUpdater.reschedule(context);      // also heals a broken minute chain
         for (int id : ids) ClockUpdater.update(context, manager, id);
+        WeatherFetcher.maybeRefresh(context.getApplicationContext(), pr);
     }
 
     @Override

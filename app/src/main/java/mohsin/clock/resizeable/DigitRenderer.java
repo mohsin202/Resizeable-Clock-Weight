@@ -51,19 +51,57 @@ final class DigitRenderer {
         }
     }
 
-    /** rows: one string per line, e.g. {"02:15"} or {"02", "15"} */
     static Bitmap render(String[] rows, int w, int h, Style st) {
+        return render(rows, w, h, st, null);
+    }
+
+    /** Fraction of the height (0..1) taken by the info lines at the bottom, or 0 when they are hidden. */
+    static float infoFraction(int w, int h, int infoLines) {
+        float m = Math.max(4f, 0.03f * Math.max(w, h));
+        float iw = w - 2 * m, ih = h - 2 * m;
+        float textPx = Math.min(64f, Math.min(0.06f * iw, 0.045f * ih));
+        if (infoLines <= 0 || textPx < 26f) return 0f;
+        return (infoLines * textPx * 1.4f + textPx * 0.6f + m) / h;
+    }
+
+    /** rows: one string per line, e.g. {"02:15"} or {"02", "15"}; info: small text lines under the time (or null) */
+    static Bitmap render(String[] rows, int w, int h, Style st, String[] info) {
         Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
         // keep a small free margin all around so the soft shadow is never cut off
         float m = Math.max(4f, 0.03f * Math.max(w, h));
         float iw = w - 2 * m, ih = h - 2 * m;
         c.translate(m, m);
+
+        // room for the date / alarm / weather lines (only when the widget is big enough to read them)
+        float textPx = Math.min(64f, Math.min(0.06f * iw, 0.045f * ih));
+        float infoH = 0f;
+        if (info != null && info.length > 0 && textPx >= 26f) {
+            infoH = info.length * textPx * 1.4f + textPx * 0.6f;
+        } else {
+            info = null;
+        }
+        float dh = ih - infoH;
+
         int n = rows.length;
-        float gap = n > 1 ? 0.10f * ih / n : 0f;
-        float rowH = (ih - gap * (n - 1)) / n;
+        float gap = n > 1 ? 0.10f * dh / n : 0f;
+        float rowH = (dh - gap * (n - 1)) / n;
         for (int i = 0; i < n; i++) {
             drawRow(c, rows[i], 0f, i * (rowH + gap), iw, rowH, st);
+        }
+
+        if (info != null) {
+            Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
+            tp.setTextAlign(Paint.Align.CENTER);
+            tp.setColor(st.type == Style.SOLID ? st.color : 0xF2FFFFFF);
+            if (st.shadow) tp.setShadowLayer(textPx * 0.15f, 0f, textPx * 0.06f, 0x66000000);
+            for (int i = 0; i < info.length; i++) {
+                tp.setTextSize(textPx);
+                float tw = tp.measureText(info[i]);
+                if (tw > iw) tp.setTextSize(textPx * iw / tw);     // shrink to fit the width
+                float base = dh + textPx * 0.6f + (i + 1) * textPx * 1.4f - textPx * 0.4f;
+                c.drawText(info[i], iw / 2f, base, tp);
+            }
         }
         return bmp;
     }

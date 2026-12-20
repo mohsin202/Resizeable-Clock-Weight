@@ -8,6 +8,8 @@ import android.content.Intent;
 public class TickReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
+        PendingResult pr = goAsync();
         ClockUpdater.updateAll(context);
+        WeatherFetcher.maybeRefresh(context.getApplicationContext(), pr);
     }
 }

@@ -12,6 +12,8 @@ import android.content.pm.ResolveInfo;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.os.Build;
+import android.util.TypedValue;
+import android.view.View;
 import android.os.Bundle;
 import android.provider.AlarmClock;
 import android.text.format.DateFormat;
@@ -103,12 +105,21 @@ final class ClockUpdater {
 
         String[] rows = rows(c, lines);
         DigitRenderer.Style st = Prefs.style(c, Prefs.mode(c, id), Prefs.color(c, id), true);
-        Bitmap bmp = DigitRenderer.render(rows, bw, bh, st);
+        String[] info = InfoText.lines(c, Prefs.date(c, id), Prefs.weather(c, id));
+        Bitmap bmp = DigitRenderer.render(rows, bw, bh, st, info);
 
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget_clock);
         v.setImageViewBitmap(R.id.clock_image, bmp);
         v.setContentDescription(R.id.clock_image, lines == 1 ? rows[0] : rows[0] + ":" + rows[1]);
-        v.setOnClickPendingIntent(R.id.root, clickIntent(c));
+        v.setOnClickPendingIntent(R.id.root, clickIntent(c, false));
+        float frac = DigitRenderer.infoFraction(bw, bh, info.length);
+        if (frac > 0f && Build.VERSION.SDK_INT >= 31) {
+            v.setViewVisibility(R.id.date_click, View.VISIBLE);
+            v.setViewLayoutHeight(R.id.date_click, frac * (size[1] - 2 * PADDING_DP), TypedValue.COMPLEX_UNIT_DIP);
+            v.setOnClickPendingIntent(R.id.date_click, clickIntent(c, true));
+        } else {
+            v.setViewVisibility(R.id.date_click, View.GONE);
+        }
         m.updateAppWidget(id, v);
     }
 
@@ -118,23 +129,11 @@ final class ClockUpdater {
         return flags;
     }
 
-    /** Opens the phone's clock app (alarms tab), whichever app that is. */
-    private static PendingIntent clickIntent(Context c) {
-        PackageManager pm = c.getPackageManager();
-        Intent i = new Intent(AlarmClock.ACTION_SHOW_ALARMS);
-        ResolveInfo ri = pm.resolveActivity(i, 0);
-        if (ri != null && ri.activityInfo != null && !"android".equals(ri.activityInfo.packageName)) {
-            i.setClassName(ri.activityInfo.packageName, ri.activityInfo.name);
-        } else {
-            i = null;
-            for (String pkg : CLOCK_PACKAGES) {
-                Intent l = pm.getLaunchIntentForPackage(pkg);
-                if (l != null) { i = l; break; }
-            }
-            if (i == null) i = new Intent(c, MainActivity.class);
-        }
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        return PendingIntent.getActivity(c, 0, i, piFlags());
+    /** Tap opens ClickActivity, which opens the phone's clock app. */
+    private static PendingIntent clickIntent(Context c, boolean calendar) {
+        Intent i = new Intent(c, ClickActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(ClickActivity.EXTRA_CALENDAR, calendar);
+        return PendingIntent.getActivity(c, calendar ? 2 : 0, i, piFlags());
     }
 
     private static PendingIntent tickIntent(Context c) {

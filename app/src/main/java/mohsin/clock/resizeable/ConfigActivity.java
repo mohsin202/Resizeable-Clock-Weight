@@ -2,7 +2,12 @@ package mohsin.clock.resizeable;
 
 import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
+import android.Manifest;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.location.Location;
+import android.location.LocationManager;
+import android.widget.Toast;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
@@ -19,7 +24,10 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -28,6 +36,7 @@ import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.color.DynamicColors;
 import com.google.android.material.color.MaterialColors;
+import com.google.android.material.materialswitch.MaterialSwitch;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -48,6 +57,9 @@ public class ConfigActivity extends AppCompatActivity {
     private int widgetId = AppWidgetManager.INVALID_APPWIDGET_ID;
     private int lines, mode, color;
     private String font = "default";
+    private boolean showDate, showWeather;
+    private MaterialSwitch weatherSwitch;
+    private ActivityResultLauncher<String> locPermission;
     private float wDp, hDp;
     private PreviewView preview;
     private final List<Runnable> updaters = new ArrayList<>();
@@ -73,6 +85,11 @@ public class ConfigActivity extends AppCompatActivity {
         mode = Prefs.mode(this, widgetId);
         color = Prefs.color(this, widgetId);
         font = Prefs.font(this, widgetId);
+        showDate = Prefs.date(this, widgetId);
+        showWeather = Prefs.weather(this, widgetId);
+        locPermission = registerForActivityResult(new ActivityResultContracts.RequestPermission(), ok -> {
+            if (ok) startWeather(); else setWeatherOff(R.string.need_location);
+        });
         float[] size = ClockUpdater.sizeDp(this, m, widgetId, lines);
         wDp = size[0]; hDp = size[1];
 
@@ -132,6 +149,7 @@ public class ConfigActivity extends AppCompatActivity {
         addSection("Style", buildStyle(), true);
         addSection("Font", buildFont(), false);
         addSection("Color", buildColor(), false);
+        addSection("Info", buildInfo(), false);
 
         TextView hint = new TextView(this);
         hint.setText("If the time stops updating on the home screen:");
@@ -227,6 +245,67 @@ public class ConfigActivity extends AppCompatActivity {
         return hs;
     }
 
+    private View buildInfo() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), 0, dp(20), dp(12));
+        MaterialSwitch d = new MaterialSwitch(this);
+        d.setText("Date & next alarm");
+        d.setTextColor(onSurface);
+        d.setChecked(showDate);
+        d.setOnCheckedChangeListener((v, on) -> { showDate = on; refreshAll(); });
+        box.addView(d, new LinearLayout.LayoutParams(-1, -2));
+        weatherSwitch = new MaterialSwitch(this);
+        weatherSwitch.setText("Weather");
+        weatherSwitch.setTextColor(onSurface);
+        weatherSwitch.setChecked(showWeather);
+        weatherSwitch.setOnCheckedChangeListener((v, on) -> {
+            if (on == showWeather) return;
+            showWeather = on;
+            if (on) {
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION)
+                        == PackageManager.PERMISSION_GRANTED) startWeather();
+                else locPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION);
+            }
+            refreshAll();
+        });
+        box.addView(weatherSwitch, new LinearLayout.LayoutParams(-1, -2));
+        return box;
+    }
+
+    private void setWeatherOff(int msg) {
+        showWeather = false;
+        if (weatherSwitch != null) weatherSwitch.setChecked(false);
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+        refreshAll();
+    }
+
+    /** Remember the phone's rough location, then download the weather in the background. */
+    @SuppressWarnings("MissingPermission")
+    private void startWeather() {
+        try {
+            LocationManager lm = (LocationManager) getSystemService(LOCATION_SERVICE);
+            Location best = null;
+            for (String p : new String[]{LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER,
+                    LocationManager.GPS_PROVIDER}) {
+                try {
+                    Location l = lm.getLastKnownLocation(p);
+                    if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
+                } catch (Exception ignored) { }
+            }
+            if (best != null) Prefs.setLocation(this, best.getLatitude(), best.getLongitude());
+        } catch (Exception ignored) { }
+        if (!Prefs.hasLocation(this)) { setWeatherOff(R.string.no_location); return; }
+        final android.content.Context app = getApplicationContext();
+        new Thread(() -> {
+            boolean ok = WeatherFetcher.fetch(app);
+            runOnUiThread(() -> {
+                if (ok) refreshAll();
+                else Toast.makeText(this, R.string.weather_failed, Toast.LENGTH_LONG).show();
+            });
+        }).start();
+    }
+
     private boolean isPreset(int c) {
         for (int p : PRESET) if (p == c) return true;
         return false;
@@ -295,13 +374,18 @@ public class ConfigActivity extends AppCompatActivity {
 
     private void refreshAll() {
         for (Runnable r : updaters) r.run();
-        preview.update(lines, Prefs.style(this, mode, color, true), wDp, hDp);
+        preview.update(lines, Prefs.style(this, mode, color, true), wDp, hDp,
+                InfoText.lines(this, showDate, showWeather));
     }
 
     // ---- actions --------------------------------------------------------------------------
 
     private void save() {
-        Prefs.save(this, widgetId, lines, mode, color, font);
+        Prefs.save(this, widgetId, lines, mode, color, font, showDate, showWeather);
+        if (showWeather && Prefs.hasLocation(this)) {
+            final android.content.Context app = getApplicationContext();
+            new Thread(() -> { if (WeatherFetcher.fetch(app)) ClockUpdater.updateAll(app); }).start();
+        }
         AppWidgetManager m = AppWidgetManager.getInstance(this);
         try { ClockUpdater.update(this, m, widgetId); } catch (Throwable ignored) { }
         ClockUpdater.reschedule(this);

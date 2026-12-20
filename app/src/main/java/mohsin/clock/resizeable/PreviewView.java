@@ -22,6 +22,7 @@ public class PreviewView extends View {
     private int lines = 1;
     private DigitRenderer.Style style = DigitRenderer.Style.glass(true);
     private float wDp = 160, hDp = 70;
+    private String[] info = new String[0];
 
     public PreviewView(Context c) {
         super(c);
@@ -30,8 +31,8 @@ public class PreviewView extends View {
         } catch (Throwable ignored) { wallpaper = null; }
     }
 
-    void update(int lines, DigitRenderer.Style style, float wDp, float hDp) {
-        this.lines = lines; this.style = style; this.wDp = wDp; this.hDp = hDp;
+    void update(int lines, DigitRenderer.Style style, float wDp, float hDp, String[] info) {
+        this.info = info; this.lines = lines; this.style = style; this.wDp = wDp; this.hDp = hDp;
         invalidate();
     }
 
@@ -64,7 +65,7 @@ public class PreviewView extends View {
         bw *= fit; bh *= fit;
         if (bw >= 4 && bh >= 4) {
             Bitmap b = DigitRenderer.render(ClockUpdater.rows(getContext(), lines),
-                    Math.round(bw), Math.round(bh), style);
+                    Math.round(bw), Math.round(bh), style, info);
             canvas.drawBitmap(b, (w - bw) / 2f, h * 0.10f, pic);
         }
         canvas.restore();
