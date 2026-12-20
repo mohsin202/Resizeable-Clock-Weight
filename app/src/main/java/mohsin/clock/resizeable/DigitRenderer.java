@@ -6,7 +6,10 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.Matrix;
 import android.graphics.Path;
+import android.graphics.Rect;
+import android.graphics.Typeface;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.Shader;
@@ -26,10 +29,15 @@ final class DigitRenderer {
         static final int GLASS = 0, OUTLINE = 1, SOLID = 2;
         final int type, color;
         final boolean shadow;
+        final boolean system;      // true = the phone's own font instead of the built-in monoline digits
 
-        private Style(int type, int color, boolean shadow) {
-            this.type = type; this.color = color; this.shadow = shadow;
+        private Style(int type, int color, boolean shadow, boolean system) {
+            this.type = type; this.color = color; this.shadow = shadow; this.system = system;
         }
+        private Style(int type, int color, boolean shadow) { this(type, color, shadow, false); }
+
+        /** same look, with the font chosen in the Customisation screen ("default" or "system") */
+        Style font(String f) { return new Style(type, color, shadow, "system".equals(f)); }
         static Style glass(boolean shadow)  { return new Style(GLASS, 0, shadow); }
         static Style outline(boolean shadow) { return new Style(OUTLINE, 0, shadow); }
         static Style solid(int color, boolean shadow) { return new Style(SOLID, color, shadow); }
@@ -111,7 +119,79 @@ final class DigitRenderer {
         return bmp;
     }
 
+    /** Digits taken from the phone's system font, stretched to fill the cell (strokes stretch with them). */
+    private static void drawSystemRow(Canvas c, String text, float x, float y, float w, float h, Style st) {
+        Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        tp.setTypeface(Typeface.DEFAULT);
+        tp.setTextSize(200f);
+        Rect zb = new Rect();
+        tp.getTextBounds("0", 0, 1, zb);
+        float dH = Math.max(1f, zb.height());
+        float maxAdv = 1f;
+        for (char d = '0'; d <= '9'; d++) maxAdv = Math.max(maxAdv, tp.measureText(String.valueOf(d)));
+
+        int digits = 0, colons = 0;
+        for (int i = 0; i < text.length(); i++) {
+            if (text.charAt(i) == ':') colons++; else digits++;
+        }
+        float total = digits + colons * 0.30f + (text.length() - 1) * 0.22f;
+        float u = w / total;
+        float sx = u / maxAdv, sy = h / dH;
+
+        Path path = new Path();
+        float cx = x;
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            String t = String.valueOf(ch);
+            Path gp = new Path();
+            tp.getTextPath(t, 0, 1, 0f, 0f, gp);
+            float adv = tp.measureText(t);
+            float cell = ch == ':' ? 0.30f * u : u;
+            Matrix m = new Matrix();
+            m.setScale(sx, sy);
+            m.postTranslate(cx + (cell - adv * sx) / 2f, y - zb.top * sy);
+            gp.transform(m);
+            path.addPath(gp);
+            cx += cell + 0.22f * u;
+        }
+
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        float rim = Math.max(1.5f, 0.012f * Math.min(w, h));
+
+        if (st.shadow) {
+            int shadowAlpha = 0x47;
+            if (st.type == Style.SOLID) shadowAlpha = Math.round(0x47 * (Color.alpha(st.color) / 255f));
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(shadowAlpha << 24);
+            p.setMaskFilter(new BlurMaskFilter(Math.max(2f, 0.01f * h), BlurMaskFilter.Blur.NORMAL));
+            c.save();
+            c.translate(0f, 0.008f * h);
+            c.drawPath(path, p);
+            c.restore();
+            p.setMaskFilter(null);
+        }
+
+        if (st.type == Style.SOLID) {
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(st.color);
+            c.drawPath(path, p);
+            return;
+        }
+        if (st.type == Style.GLASS) {
+            p.setStyle(Paint.Style.FILL);
+            p.setShader(new LinearGradient(0, y, 0, y + h, 0xB8FFFFFF, 0x66FFFFFF, Shader.TileMode.CLAMP));
+            c.drawPath(path, p);
+            p.setShader(null);
+        }
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeJoin(Paint.Join.ROUND);
+        p.setStrokeWidth(rim);
+        p.setColor(0xEBFFFFFF);
+        c.drawPath(path, p);
+    }
+
     private static void drawRow(Canvas c, String text, float x, float y, float w, float h, Style st) {
+        if (st.system) { drawSystemRow(c, text, x, y, w, h, st); return; }
         int digits = 0, colons = 0;
         for (int i = 0; i < text.length(); i++) {
             if (text.charAt(i) == ':') colons++; else digits++;

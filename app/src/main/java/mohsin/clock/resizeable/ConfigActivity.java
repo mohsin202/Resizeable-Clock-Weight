@@ -210,8 +210,8 @@ public class ConfigActivity extends AppCompatActivity {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_HORIZONTAL);
         row.setPadding(dp(8), 0, dp(8), dp(16));
-        // only the built-in font exists for now; more fonts (System, Roboto, ...) get added to this row later
         row.addView(tile(sample(new String[]{"04:46"}, 64, 84), "Default", () -> "default".equals(font), () -> font = "default"), tileLp());
+        row.addView(tile(sample(new String[]{"04:46"}, 64, 84, "system"), "System", () -> "system".equals(font), () -> font = "system"), tileLp());
         return row;
     }
 
@@ -319,8 +319,10 @@ public class ConfigActivity extends AppCompatActivity {
         return lp;
     }
 
-    private Bitmap sample(String[] rows, int wDp, int hDp) {
-        return DigitRenderer.render(rows, dp(wDp), dp(hDp), DigitRenderer.Style.solid(0xFF1B1C15, false));
+    private Bitmap sample(String[] rows, int wDp, int hDp) { return sample(rows, wDp, hDp, "default"); }
+
+    private Bitmap sample(String[] rows, int wDp, int hDp, String f) {
+        return DigitRenderer.render(rows, dp(wDp), dp(hDp), DigitRenderer.Style.solid(0xFF1B1C15, false).font(f));
     }
 
     private View tile(Bitmap bmp, String label, Check sel, Runnable pick) {
@@ -374,7 +376,7 @@ public class ConfigActivity extends AppCompatActivity {
 
     private void refreshAll() {
         for (Runnable r : updaters) r.run();
-        preview.update(lines, Prefs.style(this, mode, color, true), wDp, hDp,
+        preview.update(lines, Prefs.style(this, mode, color, true).font(font), wDp, hDp,
                 DigitRenderer.infoFits(wDp, hDp) ? InfoText.lines(this, showDate, showWeather) : new String[0]);
     }
 
