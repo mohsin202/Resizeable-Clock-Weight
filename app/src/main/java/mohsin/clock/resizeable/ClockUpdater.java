@@ -105,7 +105,8 @@ final class ClockUpdater {
 
         String[] rows = rows(c, lines);
         DigitRenderer.Style st = Prefs.style(c, Prefs.mode(c, id), Prefs.color(c, id), true);
-        String[] info = InfoText.lines(c, Prefs.date(c, id), Prefs.weather(c, id));
+        String[] info = DigitRenderer.infoFits(size[0], size[1])
+                ? InfoText.lines(c, Prefs.date(c, id), Prefs.weather(c, id)) : new String[0];
         Bitmap bmp = DigitRenderer.render(rows, bw, bh, st, info);
 
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget_clock);

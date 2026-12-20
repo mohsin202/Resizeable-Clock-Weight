@@ -375,7 +375,7 @@ public class ConfigActivity extends AppCompatActivity {
     private void refreshAll() {
         for (Runnable r : updaters) r.run();
         preview.update(lines, Prefs.style(this, mode, color, true), wDp, hDp,
-                InfoText.lines(this, showDate, showWeather));
+                DigitRenderer.infoFits(wDp, hDp) ? InfoText.lines(this, showDate, showWeather) : new String[0]);
     }
 
     // ---- actions --------------------------------------------------------------------------

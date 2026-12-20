@@ -56,11 +56,16 @@ final class DigitRenderer {
     }
 
     /** Fraction of the height (0..1) taken by the info lines at the bottom, or 0 when they are hidden. */
+    /** True when a widget of this size (dp) is big enough for readable info lines. */
+    static boolean infoFits(float wDp, float hDp) {
+        return Math.min(0.06f * wDp, 0.045f * hDp) >= 8.5f;
+    }
+
     static float infoFraction(int w, int h, int infoLines) {
         float m = Math.max(4f, 0.03f * Math.max(w, h));
         float iw = w - 2 * m, ih = h - 2 * m;
-        float textPx = Math.min(64f, Math.min(0.06f * iw, 0.045f * ih));
-        if (infoLines <= 0 || textPx < 26f) return 0f;
+        float textPx = Math.min(0.06f * iw, 0.045f * ih);
+        if (infoLines <= 0) return 0f;
         return (infoLines * textPx * 1.4f + textPx * 0.6f + m) / h;
     }
 
@@ -74,9 +79,9 @@ final class DigitRenderer {
         c.translate(m, m);
 
         // room for the date / alarm / weather lines (only when the widget is big enough to read them)
-        float textPx = Math.min(64f, Math.min(0.06f * iw, 0.045f * ih));
+        float textPx = Math.min(0.06f * iw, 0.045f * ih);
         float infoH = 0f;
-        if (info != null && info.length > 0 && textPx >= 26f) {
+        if (info != null && info.length > 0) {
             infoH = info.length * textPx * 1.4f + textPx * 0.6f;
         } else {
             info = null;
