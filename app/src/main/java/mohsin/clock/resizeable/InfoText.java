@@ -20,13 +20,8 @@ final class InfoText {
             Locale loc = Locale.getDefault();
             String pat = DateFormat.getBestDateTimePattern(loc, "EEEEdMMMM");
             String s = new SimpleDateFormat(pat, loc).format(new Date());
-            try {
-                AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
-                AlarmManager.AlarmClockInfo next = am == null ? null : am.getNextAlarmClock();
-                if (next != null) {
-                    s += " • " + DateFormat.getTimeFormat(c).format(new Date(next.getTriggerTime()));
-                }
-            } catch (Throwable ignored) { }
+            String alarm = nextAlarm(c);
+            if (alarm != null) s += " • " + alarm;
             l.add(s);
         }
         if (weather) {
@@ -34,5 +29,26 @@ final class InfoText {
             if (w != null) l.add(w);
         }
         return l.toArray(new String[0]);
+    }
+
+    /** The next alarm as the phone's own clock app reports it, or null when none is set. */
+    @SuppressWarnings("deprecation")
+    private static String nextAlarm(Context c) {
+        try {   // the exact text the system status area shows (right language, right time)
+            String f = android.provider.Settings.System.getString(c.getContentResolver(),
+                    android.provider.Settings.System.NEXT_ALARM_FORMATTED);
+            if (f != null && !f.trim().isEmpty()) return f.trim();
+        } catch (Throwable ignored) { }
+        try {
+            AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+            AlarmManager.AlarmClockInfo next = am == null ? null : am.getNextAlarmClock();
+            if (next != null) {
+                long t = next.getTriggerTime(), now = System.currentTimeMillis();
+                if (t > now && t - now < 8L * 24 * 3600_000L) {
+                    return DateFormat.getTimeFormat(c).format(new Date(t));
+                }
+            }
+        } catch (Throwable ignored) { }
+        return null;
     }
 }
