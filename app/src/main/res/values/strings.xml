@@ -1,9 +1,23 @@
 <resources>
-    <string name="app_name">Resizeable Clock Weight</string>
+    <string name="app_name">Resizeable Clock Widget</string>
     <string name="widget_single_name">Resizeable Clock – single line</string>
     <string name="widget_double_name">Resizeable Clock – double line</string>
     <string name="widget_single_desc">Time on one line, e.g. 02:15</string>
     <string name="widget_double_desc">Hour on top, minutes below</string>
-    <string name="how_to">Long-press the home screen → Widgets → Resizeable Clock Weight, then drag a widget out. Long-press the widget to resize it.</string>
+    <string name="how_to">Long-press the home screen → Widgets → Resizeable Clock Widget, then drag a widget out. Long-press the widget to resize it.</string>
     <string name="customisation">Customisation</string>
+    <string name="w_clear">Clear</string>
+    <string name="w_mostly_clear">Mostly clear</string>
+    <string name="w_partly_cloudy">Partly cloudy</string>
+    <string name="w_overcast">Overcast</string>
+    <string name="w_fog">Fog</string>
+    <string name="w_drizzle">Drizzle</string>
+    <string name="w_rain">Rain</string>
+    <string name="w_snow">Snow</string>
+    <string name="w_showers">Showers</string>
+    <string name="w_snow_showers">Snow showers</string>
+    <string name="w_thunder">Thunderstorm</string>
+    <string name="need_location">Location permission is needed for weather</string>
+    <string name="no_location">No location available yet - open Maps once, then try again</string>
+    <string name="weather_failed">Could not download the weather</string>
 </resources>
