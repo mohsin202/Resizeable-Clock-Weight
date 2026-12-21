@@ -33,17 +33,20 @@ final class DigitRenderer {
         final boolean system;      // true = the phone's own font, drawn from its outlines
         final String glyphs;       // "default", "geo", "roboto", "roboto2", "special" or "led"
         final float thick;         // line thickness multiplier (1 = normal)
+        final int liquid;          // colour of the liquid inside clear Glass digits (0 = none)
 
-        private Style(int type, int color, boolean shadow, boolean system, String glyphs, float thick) {
+        private Style(int type, int color, boolean shadow, boolean system, String glyphs, float thick, int liquid) {
             this.type = type; this.color = color; this.shadow = shadow; this.system = system;
-            this.glyphs = glyphs; this.thick = thick;
+            this.glyphs = glyphs; this.thick = thick; this.liquid = liquid;
         }
-        private Style(int type, int color, boolean shadow) { this(type, color, shadow, false, "default", 1f); }
+        private Style(int type, int color, boolean shadow) { this(type, color, shadow, false, "default", 1f, 0); }
 
         /** same look, with the font chosen in the Customisation screen */
-        Style font(String f) { return new Style(type, color, shadow, "system".equals(f), f == null ? "default" : f, thick); }
+        Style font(String f) { return new Style(type, color, shadow, "system".equals(f), f == null ? "default" : f, thick, liquid); }
         /** same look, with the line thickness multiplier chosen in the Customisation screen */
-        Style thick(float t) { return new Style(type, color, shadow, system, glyphs, t); }
+        Style thick(float t) { return new Style(type, color, shadow, system, glyphs, t, liquid); }
+        /** liquid colour (ARGB) shown inside clear Glass digits; 0 = empty glass */
+        Style liquid(int c) { return new Style(type, color, shadow, system, glyphs, thick, c); }
         static Style glass(boolean shadow)  { return new Style(GLASS, 0, shadow); }
         static Style blur(boolean shadow)   { return new Style(BLUR, 0, shadow); }
         static Style outline(boolean shadow) { return new Style(OUTLINE, 0, shadow); }
@@ -218,7 +221,7 @@ final class DigitRenderer {
             c.drawPath(path, p);
             return;
         }
-        if (glassy) { drawGlassShape(c, path, sd, y, h, st.type == Style.BLUR); return; }
+        if (glassy) { drawGlassShape(c, path, sd, y, h, st.type == Style.BLUR, st.liquid); return; }
         // outline clears the inside, only the rim stays
         p.setStyle(Paint.Style.FILL);
         if (st.type == Style.OUTLINE) {
@@ -318,7 +321,7 @@ final class DigitRenderer {
             c.drawPath(shape, edge);
             return;
         }
-        drawGlassShape(c, shape, sw, top, h, st.type == Style.BLUR);
+        drawGlassShape(c, shape, sw, top, h, st.type == Style.BLUR, st.liquid);
     }
 
     /**
@@ -326,7 +329,7 @@ final class DigitRenderer {
      * transparent body, a bright edge, a light streak on the upper-left and a soft shade on the lower-right;
      * blur glass is a milky frosted body with a soft inner glow.
      */
-    private static void drawGlassShape(Canvas c, Path shape, float t, float top, float h, boolean frosted) {
+    private static void drawGlassShape(Canvas c, Path shape, float t, float top, float h, boolean frosted, int liquid) {
         RectF b = new RectF();
         shape.computeBounds(b, true);
         Paint f = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -339,11 +342,12 @@ final class DigitRenderer {
         e.setStyle(Paint.Style.STROKE);
         e.setStrokeJoin(Paint.Join.ROUND);
         e.setStrokeWidth(Math.max(1.5f, t * 0.06f));
-        e.setColor(frosted ? 0xB3FFFFFF : 0xE6FFFFFF);
+        e.setColor(frosted ? 0xB3FFFFFF : 0x1FFFFFFF);
         c.drawPath(shape, e);
 
         c.save();
         c.clipPath(shape);
+        if (!frosted && liquid != 0) drawLiquid(c, b.left, b.right, top, h, liquid, t);
         Paint q = new Paint(Paint.ANTI_ALIAS_FLAG);
         q.setStyle(Paint.Style.STROKE);
         q.setStrokeJoin(Paint.Join.ROUND);
@@ -372,6 +376,78 @@ final class DigitRenderer {
         }
         c.restore();
     }
+
+
+    /**
+     * Liquid inside a clear glass digit: fills the lower part of the row, with a wave that has risen on
+     * the surface, a few splash drops above it, a lighter surface line and a deeper colour at the bottom.
+     * The caller has already clipped the canvas to the glass.
+     */
+    private static void drawLiquid(Canvas c, float l, float r, float top, float h, int col, float t) {
+        float w = Math.max(1f, r - l);
+        float level = top + h * 0.46f;
+        final float[] cu = {0.10f, 0.31f, 0.58f, 0.86f};          // where the waves rise (fraction of width)
+        final float[] ch = {0.085f, 0.06f, 0.095f, 0.07f};         // wave heights (fraction of row height)
+        Path surf = new Path();
+        int n = 120;
+        for (int i = 0; i <= n; i++) {
+            float u = i / (float) n;
+            float y = level + h * 0.008f * (float) Math.sin(u * 40.0);
+            for (int k = 0; k < cu.length; k++) {
+                float d = u - cu[k];
+                float sg = d < 0 ? 0.012f : 0.035f;                  // steep front, long back: a wave that has curled over
+                y -= h * ch[k] * (float) Math.exp(-(d * d) / (2 * sg * sg));
+            }
+            float x = l + w * u;
+            if (i == 0) surf.moveTo(x, y); else surf.lineTo(x, y);
+        }
+        Path body = new Path(surf);
+        body.lineTo(r, top + h + 2f);
+        body.lineTo(l, top + h + 2f);
+        body.close();
+
+        int light = Color.argb(0xE6, mix(Color.red(col), 255, 0.30f), mix(Color.green(col), 255, 0.30f), mix(Color.blue(col), 255, 0.30f));
+        int deep = Color.argb(0xF5, mix(Color.red(col), 0, 0.30f), mix(Color.green(col), 0, 0.30f), mix(Color.blue(col), 0, 0.30f));
+        Paint f = new Paint(Paint.ANTI_ALIAS_FLAG);
+        f.setStyle(Paint.Style.FILL);
+        f.setShader(new LinearGradient(0f, level - h * 0.1f, 0f, top + h, light, deep, Shader.TileMode.CLAMP));
+        c.drawPath(body, f);
+
+        // bright surface line
+        Paint sp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        sp.setStyle(Paint.Style.STROKE);
+        sp.setStrokeJoin(Paint.Join.ROUND);
+        sp.setStrokeWidth(Math.max(1.5f, t * 0.07f));
+        sp.setColor(0xB3FFFFFF);
+        c.drawPath(surf, sp);
+
+        // splash drops
+        Paint dp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        Paint hp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        hp.setColor(0xCCFFFFFF);
+        for (int k = 0; k < 36; k++) {
+            float u = cu[k % cu.length] + (frac(k * 0.6180339f + 0.13f) - 0.5f) * 0.10f;
+            float up = 0.03f + 0.20f * frac(k * 0.7548776f + 0.31f);
+            float rad = t * (0.04f + 0.09f * frac(k * 0.5698403f + 0.7f));
+            float px = l + w * u, py = level - h * up;
+            dp.setColor(Color.argb(0xE0, Color.red(col), Color.green(col), Color.blue(col)));
+            c.drawCircle(px, py, rad, dp);
+            c.drawCircle(px - rad * 0.3f, py - rad * 0.3f, Math.max(0.8f, rad * 0.28f), hp);
+        }
+        // a few bubbles inside the liquid
+        Paint bp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        bp.setStyle(Paint.Style.STROKE);
+        bp.setStrokeWidth(Math.max(1f, t * 0.03f));
+        bp.setColor(0x80FFFFFF);
+        for (int k = 0; k < 18; k++) {
+            float px = l + w * frac(k * 0.4142136f + 0.2f);
+            float py = level + h * (0.06f + 0.4f * frac(k * 0.7320508f + 0.4f));
+            c.drawCircle(px, py, t * (0.05f + 0.07f * frac(k * 0.236068f + 0.1f)), bp);
+        }
+    }
+
+    private static float frac(float v) { return v - (float) Math.floor(v); }
+    private static int mix(int a, int b, float k) { return Math.round(a + (b - a) * k); }
 
     // ---------------------------------------------------------------- LED (seven-segment) digits
 
@@ -515,7 +591,7 @@ final class DigitRenderer {
         }
 
         if (st.type == Style.GLASS || st.type == Style.BLUR) {
-            drawGlass(c, path, p, s, rim, x, y, w, h, st.type == Style.BLUR);
+            drawGlass(c, path, p, s, rim, x, y, w, h, st.type == Style.BLUR, st.liquid);
             return;
         }
 
@@ -539,10 +615,10 @@ final class DigitRenderer {
      * (A widget cannot see what is behind it, so refraction and a real blur of the wallpaper are imitated.)
      */
     private static void drawGlass(Canvas c, Path path, Paint p, float s, float rim,
-                                  float x, float y, float w, float h, boolean frosted) {
+                                  float x, float y, float w, float h, boolean frosted, int liquid) {
         // edge
         p.setStrokeWidth(s);
-        p.setColor(frosted ? 0xA6FFFFFF : 0xDDFFFFFF);
+        p.setColor(frosted ? 0xA6FFFFFF : 0x1FFFFFFF);
         c.drawPath(path, p);
 
         float inner = Math.max(1f, s - 2 * rim);
@@ -564,6 +640,7 @@ final class DigitRenderer {
         fp.getFillPath(path, outline);
         c.save();
         c.clipPath(outline);
+        if (!frosted && liquid != 0) drawLiquid(c, x, x + w, y, h, liquid, s);
 
         Paint q = new Paint(Paint.ANTI_ALIAS_FLAG);
         q.setStyle(Paint.Style.STROKE);

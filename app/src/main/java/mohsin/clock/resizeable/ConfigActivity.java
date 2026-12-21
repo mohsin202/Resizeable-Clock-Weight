@@ -59,6 +59,10 @@ public class ConfigActivity extends AppCompatActivity {
     private String font = "default";
     private boolean showDate, showWeather;
     private int thick = 50;
+    private int liquid = 0xFFF08A00;
+    private static final int[] LIQ = {0xFFF08A00, 0xFFE53935, 0xFFEC407A, 0xFF8E24AA, 0xFF3F51B5, 0xFF1E88E5, 0xFF00ACC1, 0xFF43A047, 0xFFC0CA33, 0xFFFFD600, 0xFF6D4C41};
+    private static final String[] LIQ_NAMES = {"Orange", "Red", "Pink", "Purple", "Indigo", "Blue", "Cyan", "Green", "Lime", "Yellow", "Brown"};
+    private static boolean isLiq(int c) { for (int v : LIQ) if (v == c) return true; return false; }
     private MaterialSwitch weatherSwitch;
     private ActivityResultLauncher<String> locPermission;
     private float wDp, hDp;
@@ -87,6 +91,7 @@ public class ConfigActivity extends AppCompatActivity {
         color = Prefs.color(this, widgetId);
         font = Prefs.font(this, widgetId);
         thick = Prefs.thick(this, widgetId);
+        liquid = Prefs.liquid(this, widgetId);
         showDate = Prefs.date(this, widgetId);
         showWeather = Prefs.weather(this, widgetId);
         locPermission = registerForActivityResult(new ActivityResultContracts.RequestPermission(), ok -> {
@@ -151,6 +156,7 @@ public class ConfigActivity extends AppCompatActivity {
         addSection("Style", buildStyle(), true);
         addSection("Font", buildFont(), false);
         addSection("Color", buildColor(), false);
+        addSection("Liquid (Glass)", buildLiquid(), false);
         addSection("Thickness", buildThickness(), false);
         addSection("Info", buildInfo(), false);
 
@@ -254,6 +260,27 @@ public class ConfigActivity extends AppCompatActivity {
                     mode = Prefs.MODE_SOLID; color = c; refreshAll();
                 }));
         updaters.add(() -> pickDot[0].setCenterColor(mode == Prefs.MODE_SOLID && !isPreset(color) ? color : 0));
+        return hs;
+    }
+
+    private View buildLiquid() {
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(this);
+        row.setPadding(dp(12), 0, dp(12), dp(16));
+        hs.addView(row);
+        row.addView(dot("None", ColorDotView.TRANSPARENT, 0, () -> liquid == 0, () -> liquid = 0, null));
+        for (int i = 0; i < LIQ.length; i++) {
+            final int c = LIQ[i];
+            row.addView(dot(LIQ_NAMES[i], ColorDotView.SOLID, c, () -> liquid == c, () -> liquid = c, null));
+        }
+        final ColorDotView[] pickDot = new ColorDotView[1];
+        row.addView(dot("Pick", ColorDotView.PICK, 0, () -> liquid != 0 && !isLiq(liquid), null, pickDot));
+        pickDot[0].setOnClickListener(v ->
+                ColorPickerDialog.show(this, isLiq(liquid) || liquid == 0 ? 0xFFFF8800 : liquid, c -> {
+                    liquid = c | 0xFF000000; refreshAll();
+                }));
+        updaters.add(() -> pickDot[0].setCenterColor(liquid != 0 && !isLiq(liquid) ? liquid : 0));
         return hs;
     }
 
@@ -407,14 +434,14 @@ public class ConfigActivity extends AppCompatActivity {
 
     private void refreshAll() {
         for (Runnable r : updaters) r.run();
-        preview.update(lines, Prefs.style(this, mode, color, true).font(font).thick(Prefs.thickFactor(thick)), wDp, hDp,
+        preview.update(lines, Prefs.style(this, mode, color, true).font(font).thick(Prefs.thickFactor(thick)).liquid(liquid), wDp, hDp,
                 DigitRenderer.infoFits(wDp, hDp) ? InfoText.lines(this, showDate, showWeather) : new String[0]);
     }
 
     // ---- actions --------------------------------------------------------------------------
 
     private void save() {
-        Prefs.save(this, widgetId, lines, mode, color, font, showDate, showWeather, thick);
+        Prefs.save(this, widgetId, lines, mode, color, font, showDate, showWeather, thick, liquid);
         if (showWeather && Prefs.hasLocation(this)) {
             final android.content.Context app = getApplicationContext();
             new Thread(() -> { if (WeatherFetcher.fetch(app)) ClockUpdater.updateAll(app); }).start();
