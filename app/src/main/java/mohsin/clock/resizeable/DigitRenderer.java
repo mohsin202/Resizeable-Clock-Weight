@@ -235,8 +235,94 @@ final class DigitRenderer {
         c.restore();
     }
 
+    /**
+     * The "Special" clock from the desktop launcher: rounded-rectangle digits drawn as one merged outline
+     * (square stroke ends, mitred corners), glass = soft gradient fill with a thin bright edge.
+     */
+    private static void drawSpecialRow(Canvas c, String text, float x, float y, float w, float h, Style st) {
+        int n = text.length();
+        float units = 0f;
+        for (int i = 0; i < n; i++) {
+            char ch = text.charAt(i);
+            units += ch == ':' ? 0.3f : SpecialGlyphs.factor(ch);
+        }
+        units += 0.16f * (n - 1);
+        float cw = w / units;
+        float sw = Math.min(0.20f * Math.min(cw, h * 0.8f), cw * 0.3f);
+        sw = Math.max(3f, sw);
+
+        Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeCap(Paint.Cap.SQUARE);
+        stroke.setStrokeJoin(Paint.Join.MITER);
+        stroke.setStrokeMiter(3f);
+        stroke.setStrokeWidth(sw);
+        Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        fill.setStyle(Paint.Style.FILL);
+        Paint edge = new Paint(Paint.ANTI_ALIAS_FLAG);
+        edge.setStyle(Paint.Style.STROKE);
+        edge.setStrokeJoin(Paint.Join.ROUND);
+        edge.setStrokeWidth(Math.max(1.5f, sw * 0.05f));
+
+        float cx = x;
+        for (int i = 0; i < n; i++) {
+            char ch = text.charAt(i);
+            float cellW = (ch == ':' ? 0.3f : SpecialGlyphs.factor(ch)) * cw;
+            Path shape = new Path();
+            if (ch == ':') {
+                shape.addCircle(cx + cellW / 2f, y + 0.33f * h, sw * 0.6f, Path.Direction.CW);
+                shape.addCircle(cx + cellW / 2f, y + 0.67f * h, sw * 0.6f, Path.Direction.CW);
+            } else {
+                float m = sw * 0.8f;
+                Path g = SpecialGlyphs.build(ch, Math.max(1f, cellW - 2 * m), Math.max(1f, h - 2 * m), sw);
+                g.offset(cx + m, y + m);
+                Path raw = new Path();
+                stroke.getFillPath(g, raw);
+                // merge the overlapping parts so only the outer shape is left (no inner lines)
+                boolean ok;
+                try { ok = shape.op(raw, new Path(), Path.Op.UNION); } catch (Throwable t) { ok = false; }
+                if (!ok) { shape.reset(); shape.addPath(raw); }
+            }
+            paintSpecial(c, shape, fill, edge, sw, y, h, st);
+            cx += cellW + 0.16f * cw;
+        }
+    }
+
+    private static void paintSpecial(Canvas c, Path shape, Paint fill, Paint edge, float sw, float top, float h, Style st) {
+        if (st.type == Style.SOLID) {
+            if (st.shadow) {
+                int a = Math.round(0x40 * (Color.alpha(st.color) / 255f));
+                fill.setColor(a << 24);
+                fill.setMaskFilter(new BlurMaskFilter(Math.max(2f, sw * 0.12f), BlurMaskFilter.Blur.NORMAL));
+                c.save();
+                c.translate(0f, sw * 0.12f);
+                c.drawPath(shape, fill);
+                c.restore();
+                fill.setMaskFilter(null);
+            }
+            fill.setShader(null);
+            fill.setColor(st.color);
+            c.drawPath(shape, fill);
+            return;
+        }
+        if (st.type == Style.OUTLINE) {
+            edge.setColor(0xF2FFFFFF);
+            edge.setStrokeWidth(Math.max(1.5f, sw * 0.08f));
+            c.drawPath(shape, edge);
+            return;
+        }
+        boolean frosted = st.type == Style.BLUR;
+        fill.setShader(new LinearGradient(0f, top, 0f, top + h,
+                frosted ? 0xCCFFFFFF : 0xB0FFFFFF, frosted ? 0x80FFFFFF : 0x30FFFFFF, Shader.TileMode.CLAMP));
+        c.drawPath(shape, fill);
+        fill.setShader(null);
+        edge.setColor(frosted ? 0xB3FFFFFF : 0xE6FFFFFF);
+        c.drawPath(shape, edge);
+    }
+
     private static void drawRow(Canvas c, String text, float x, float y, float w, float h, Style st) {
         if (st.system) { drawSystemRow(c, text, x, y, w, h, st); return; }
+        if ("special".equals(st.glyphs)) { drawSpecialRow(c, text, x, y, w, h, st); return; }
         int digits = 0, colons = 0;
         for (int i = 0; i < text.length(); i++) {
             if (text.charAt(i) == ':') colons++; else digits++;
