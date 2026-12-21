@@ -26,7 +26,7 @@ final class DigitRenderer {
 
     /** How the digits are painted. */
     static final class Style {
-        static final int GLASS = 0, OUTLINE = 1, SOLID = 2;
+        static final int GLASS = 0, OUTLINE = 1, SOLID = 2, BLUR = 3;
         final int type, color;
         final boolean shadow;
         final boolean system;      // true = the phone's own font, drawn from its outlines
@@ -40,6 +40,7 @@ final class DigitRenderer {
         /** same look, with the font chosen in the Customisation screen */
         Style font(String f) { return new Style(type, color, shadow, "system".equals(f), f == null ? "default" : f); }
         static Style glass(boolean shadow)  { return new Style(GLASS, 0, shadow); }
+        static Style blur(boolean shadow)   { return new Style(BLUR, 0, shadow); }
         static Style outline(boolean shadow) { return new Style(OUTLINE, 0, shadow); }
         static Style solid(int color, boolean shadow) { return new Style(SOLID, color, shadow); }
     }
@@ -304,6 +305,11 @@ final class DigitRenderer {
             return;
         }
 
+        if (st.type == Style.GLASS || st.type == Style.BLUR) {
+            drawGlass(c, path, p, s, rim, x, y, w, h, st.type == Style.BLUR);
+            return;
+        }
+
         // bright glass rim
         p.setColor(0xEBFFFFFF);
         p.setStrokeWidth(s);
@@ -311,19 +317,77 @@ final class DigitRenderer {
 
         if (s - 2 * rim > 1f) {
             p.setStrokeWidth(s - 2 * rim);
-            if (st.type == Style.OUTLINE) {
-                // hollow: only the rim stays
-                p.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
-            } else {
-                // translucent glass body (replaces the middle of the stroke, the rim stays)
-                p.setShader(new LinearGradient(0, y, 0, y + h, 0xB8FFFFFF, 0x66FFFFFF, Shader.TileMode.CLAMP));
-                p.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC));
-            }
+            // hollow: only the rim stays
+            p.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
             c.drawPath(path, p);
         }
     }
 
-    /** polyline with rounded corners (like CornerPathEffect, but computed explicitly) */
+    /**
+     * Glass look. clear glass: almost transparent body, thin bright edge, a light streak on the upper-left
+     * and a soft shade on the lower-right (like the bubble in a liquid-glass mock-up).
+     * blur glass: milky frosted body with a soft inner glow.
+     * (A widget cannot see what is behind it, so refraction and a real blur of the wallpaper are imitated.)
+     */
+    private static void drawGlass(Canvas c, Path path, Paint p, float s, float rim,
+                                  float x, float y, float w, float h, boolean frosted) {
+        // edge
+        p.setStrokeWidth(s);
+        p.setColor(frosted ? 0xA6FFFFFF : 0xDDFFFFFF);
+        c.drawPath(path, p);
+
+        float inner = Math.max(1f, s - 2 * rim);
+        p.setStrokeWidth(inner);
+        p.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC));
+        p.setShader(new LinearGradient(x, y, x, y + h,
+                frosted ? 0x8CFFFFFF : 0x30FFFFFF, frosted ? 0x4DFFFFFF : 0x12FFFFFF, Shader.TileMode.CLAMP));
+        c.drawPath(path, p);
+        p.setShader(null);
+        p.setXfermode(null);
+
+        // everything below stays inside the stroke
+        Paint fp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        fp.setStyle(Paint.Style.STROKE);
+        fp.setStrokeWidth(s);
+        fp.setStrokeCap(p.getStrokeCap());
+        fp.setStrokeJoin(Paint.Join.ROUND);
+        Path outline = new Path();
+        fp.getFillPath(path, outline);
+        c.save();
+        c.clipPath(outline);
+
+        Paint q = new Paint(Paint.ANTI_ALIAS_FLAG);
+        q.setStyle(Paint.Style.STROKE);
+        q.setStrokeCap(p.getStrokeCap());
+        q.setStrokeJoin(Paint.Join.ROUND);
+        if (frosted) {
+            q.setStrokeWidth(s * 0.55f);
+            q.setColor(0x73FFFFFF);
+            q.setMaskFilter(new BlurMaskFilter(Math.max(2f, s * 0.3f), BlurMaskFilter.Blur.NORMAL));
+            c.drawPath(path, q);
+        } else {
+            // bright streak along the upper-left side of every stroke
+            q.setStrokeWidth(Math.max(1.5f, s * 0.26f));
+            q.setShader(new LinearGradient(x, y, x + w, y + h,
+                    new int[]{0xCCFFFFFF, 0x00FFFFFF, 0x00FFFFFF, 0x59FFFFFF}, new float[]{0f, 0.45f, 0.65f, 1f},
+                    Shader.TileMode.CLAMP));
+            c.save();
+            c.translate(-s * 0.26f, -s * 0.26f);
+            c.drawPath(path, q);
+            c.restore();
+            // soft shade on the lower-right side
+            q.setShader(null);
+            q.setStrokeWidth(Math.max(1.5f, s * 0.2f));
+            q.setColor(0x1F000000);
+            q.setMaskFilter(new BlurMaskFilter(Math.max(1.5f, s * 0.1f), BlurMaskFilter.Blur.NORMAL));
+            c.save();
+            c.translate(s * 0.32f, s * 0.32f);
+            c.drawPath(path, q);
+            c.restore();
+        }
+        c.restore();
+    }
+
     private static void addPoly(Path path, float[] poly, float ox, float oy, float wd, float ht, float r) {
         boolean closed = poly[0] == 1f;
         int n = (poly.length - 1) / 2;

@@ -9,7 +9,7 @@ import androidx.core.content.ContextCompat;
 
 /** Per-widget look: number of lines, colour mode, colour, font. */
 final class Prefs {
-    static final int MODE_GLASS = 0, MODE_TRANSPARENT = 1, MODE_MATERIAL = 2, MODE_SOLID = 3;
+    static final int MODE_GLASS = 0, MODE_TRANSPARENT = 1, MODE_MATERIAL = 2, MODE_SOLID = 3, MODE_BLUR = 4;
 
     private Prefs() {}
 
@@ -62,6 +62,7 @@ final class Prefs {
 
     static DigitRenderer.Style style(Context c, int mode, int color, boolean shadow) {
         switch (mode) {
+            case MODE_BLUR:        return DigitRenderer.Style.blur(shadow);
             case MODE_TRANSPARENT: return DigitRenderer.Style.outline(shadow);
             case MODE_MATERIAL:    return DigitRenderer.Style.solid(materialColor(c), shadow);
             case MODE_SOLID:       return DigitRenderer.Style.solid(color, shadow);

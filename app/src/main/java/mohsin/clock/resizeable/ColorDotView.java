@@ -8,7 +8,7 @@ import android.view.View;
 
 /** A round colour swatch with an optional selection ring. */
 public class ColorDotView extends View {
-    static final int GLASS = 0, TRANSPARENT = 1, SOLID = 2, PICK = 3;
+    static final int GLASS = 0, TRANSPARENT = 1, SOLID = 2, PICK = 3, BLUR = 4;
 
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private int kind = SOLID, color = 0xFF000000, ringColor = 0xFF5E6D10;
@@ -50,6 +50,12 @@ public class ColorDotView extends View {
             case GLASS:
                 p.setColor(0xFFC9CFB4); c.drawCircle(cx, cy, r, p);
                 p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2 * d); p.setColor(0xCCFFFFFF);
+                c.drawCircle(cx, cy, r - d, p);
+                return;
+            case BLUR:
+                p.setColor(0xFFC9CFB4); c.drawCircle(cx, cy, r, p);
+                p.setColor(0x99FFFFFF); c.drawCircle(cx, cy, r, p);
+                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2 * d); p.setColor(0xB3FFFFFF);
                 c.drawCircle(cx, cy, r - d, p);
                 return;
             case TRANSPARENT:

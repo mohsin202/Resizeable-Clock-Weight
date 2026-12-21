@@ -229,6 +229,8 @@ public class ConfigActivity extends AppCompatActivity {
 
         row.addView(dot("Glass", ColorDotView.GLASS, 0, () -> mode == Prefs.MODE_GLASS,
                 () -> mode = Prefs.MODE_GLASS, null));
+        row.addView(dot("Blur Glass", ColorDotView.BLUR, 0, () -> mode == Prefs.MODE_BLUR,
+                () -> mode = Prefs.MODE_BLUR, null));
         row.addView(dot("Transparent", ColorDotView.TRANSPARENT, 0, () -> mode == Prefs.MODE_TRANSPARENT,
                 () -> mode = Prefs.MODE_TRANSPARENT, null));
         row.addView(dot("Material", ColorDotView.SOLID, Prefs.materialColor(this), () -> mode == Prefs.MODE_MATERIAL,
