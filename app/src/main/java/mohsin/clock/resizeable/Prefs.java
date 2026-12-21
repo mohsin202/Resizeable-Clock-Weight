@@ -25,7 +25,7 @@ final class Prefs {
     static int thick(Context c, int id) { return sp(c).getInt("thick_" + id, 50); }
     static float thickFactor(int t) { return 0.55f + 0.9f * Math.max(0, Math.min(100, t)) / 100f; }
     /** liquid colour in clear Glass (0 = none) */
-    static int liquid(Context c, int id) { return sp(c).getInt("liquid_" + id, 0xFFF08A00); }
+    static int liquid(Context c, int id) { return sp(c).getInt("liquid_" + id, 0xFF5AA9E6); }
     static boolean date(Context c, int id) { return sp(c).getBoolean("date_" + id, true); }
     static boolean weather(Context c, int id) { return sp(c).getBoolean("weather_" + id, false); }
 

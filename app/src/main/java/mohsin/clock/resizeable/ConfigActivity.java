@@ -59,9 +59,9 @@ public class ConfigActivity extends AppCompatActivity {
     private String font = "default";
     private boolean showDate, showWeather;
     private int thick = 50;
-    private int liquid = 0xFFF08A00;
-    private static final int[] LIQ = {0xFFF08A00, 0xFFE53935, 0xFFEC407A, 0xFF8E24AA, 0xFF3F51B5, 0xFF1E88E5, 0xFF00ACC1, 0xFF43A047, 0xFFC0CA33, 0xFFFFD600, 0xFF6D4C41};
-    private static final String[] LIQ_NAMES = {"Orange", "Red", "Pink", "Purple", "Indigo", "Blue", "Cyan", "Green", "Lime", "Yellow", "Brown"};
+    private int liquid = 0xFF5AA9E6;
+    private static final int[] LIQ = {0xFF5AA9E6, 0xFFF08A00, 0xFFE53935, 0xFFEC407A, 0xFF8E24AA, 0xFF3F51B5, 0xFF1E88E5, 0xFF00ACC1, 0xFF43A047, 0xFFC0CA33, 0xFFFFD600, 0xFF6D4C41};
+    private static final String[] LIQ_NAMES = {"Water", "Orange", "Red", "Pink", "Purple", "Indigo", "Blue", "Cyan", "Green", "Lime", "Yellow", "Brown"};
     private static boolean isLiq(int c) { for (int v : LIQ) if (v == c) return true; return false; }
     private MaterialSwitch weatherSwitch;
     private ActivityResultLauncher<String> locPermission;
@@ -90,6 +90,7 @@ public class ConfigActivity extends AppCompatActivity {
         mode = Prefs.mode(this, widgetId);
         color = Prefs.color(this, widgetId);
         font = Prefs.font(this, widgetId);
+        DigitRenderer.initWave(this);
         thick = Prefs.thick(this, widgetId);
         liquid = Prefs.liquid(this, widgetId);
         showDate = Prefs.date(this, widgetId);

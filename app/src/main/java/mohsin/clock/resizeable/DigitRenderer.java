@@ -347,7 +347,7 @@ final class DigitRenderer {
 
         c.save();
         c.clipPath(shape);
-        if (!frosted && liquid != 0) drawLiquid(c, b.left, b.right, top, h, liquid, t);
+        if (!frosted && liquid != 0) drawLiquid(c, shape, b.left, b.right, top, h, liquid, t);
         Paint q = new Paint(Paint.ANTI_ALIAS_FLAG);
         q.setStyle(Paint.Style.STROKE);
         q.setStrokeJoin(Paint.Join.ROUND);
@@ -378,71 +378,60 @@ final class DigitRenderer {
     }
 
 
+    private static Bitmap waveBmp;
+
+    /** Loads the wave picture (assets/wave.png) once; call before rendering a Glass style with liquid. */
+    static synchronized void initWave(android.content.Context ctx) {
+        if (waveBmp != null || ctx == null) return;
+        try (java.io.InputStream in = ctx.getApplicationContext().getAssets().open("wave.png")) {
+            waveBmp = android.graphics.BitmapFactory.decodeStream(in);
+        } catch (Throwable ignored) { }
+    }
+
     /**
-     * Liquid inside a clear glass digit: fills the lower part of the row, with a wave that has risen on
-     * the surface, a few splash drops above it, a lighter surface line and a deeper colour at the bottom.
+     * Liquid inside clear glass: ONE wave picture laid across the whole row and seen through every digit.
+     * The picture is re-coloured to the chosen colour (dark edge, light foam and bubbles keep their look).
      * The caller has already clipped the canvas to the glass.
      */
-    private static void drawLiquid(Canvas c, float l, float r, float top, float h, int col, float t) {
+    private static void drawLiquid(Canvas c, Path region, float l, float r, float top, float h, int col, float t) {
         float w = Math.max(1f, r - l);
         float level = top + h * 0.46f;
-        final float[] cu = {0.10f, 0.31f, 0.58f, 0.86f};          // where the waves rise (fraction of width)
-        final float[] ch = {0.085f, 0.06f, 0.095f, 0.07f};         // wave heights (fraction of row height)
-        Path surf = new Path();
-        int n = 120;
-        for (int i = 0; i <= n; i++) {
-            float u = i / (float) n;
-            float y = level + h * 0.008f * (float) Math.sin(u * 40.0);
-            for (int k = 0; k < cu.length; k++) {
-                float d = u - cu[k];
-                float sg = d < 0 ? 0.012f : 0.035f;                  // steep front, long back: a wave that has curled over
-                y -= h * ch[k] * (float) Math.exp(-(d * d) / (2 * sg * sg));
-            }
-            float x = l + w * u;
-            if (i == 0) surf.moveTo(x, y); else surf.lineTo(x, y);
+        float bottom = top + h + 2f;
+        Bitmap bm = waveBmp;
+        if (bm == null) {
+            Paint f = new Paint(Paint.ANTI_ALIAS_FLAG);
+            f.setShader(new LinearGradient(0f, level, 0f, bottom,
+                    Color.argb(0xE6, Color.red(col), Color.green(col), Color.blue(col)),
+                    Color.argb(0xF5, mix(Color.red(col), 0, 0.3f), mix(Color.green(col), 0, 0.3f), mix(Color.blue(col), 0, 0.3f)),
+                    Shader.TileMode.CLAMP));
+            c.drawRect(l, level, r, bottom, f);
+            return;
         }
-        Path body = new Path(surf);
-        body.lineTo(r, top + h + 2f);
-        body.lineTo(l, top + h + 2f);
-        body.close();
+        // picture geometry: the wave centre (source y = 280 of 1100) sits on the water level
+        float xs = w / bm.getWidth();
+        float ys = Math.max(xs * 0.8f, (bottom - level) / (bm.getHeight() * 0.59f));
+        float dTop = level - bm.getHeight() * 0.255f * ys;
+        RectF dst = new RectF(l, dTop, r, dTop + bm.getHeight() * ys);
 
-        int light = Color.argb(0xE6, mix(Color.red(col), 255, 0.30f), mix(Color.green(col), 255, 0.30f), mix(Color.blue(col), 255, 0.30f));
-        int deep = Color.argb(0xF5, mix(Color.red(col), 0, 0.30f), mix(Color.green(col), 0, 0.30f), mix(Color.blue(col), 0, 0.30f));
-        Paint f = new Paint(Paint.ANTI_ALIAS_FLAG);
-        f.setStyle(Paint.Style.FILL);
-        f.setShader(new LinearGradient(0f, level - h * 0.1f, 0f, top + h, light, deep, Shader.TileMode.CLAMP));
-        c.drawPath(body, f);
-
-        // bright surface line
-        Paint sp = new Paint(Paint.ANTI_ALIAS_FLAG);
-        sp.setStyle(Paint.Style.STROKE);
-        sp.setStrokeJoin(Paint.Join.ROUND);
-        sp.setStrokeWidth(Math.max(1.5f, t * 0.07f));
-        sp.setColor(0xB3FFFFFF);
-        c.drawPath(surf, sp);
-
-        // splash drops
-        Paint dp = new Paint(Paint.ANTI_ALIAS_FLAG);
-        Paint hp = new Paint(Paint.ANTI_ALIAS_FLAG);
-        hp.setColor(0xCCFFFFFF);
-        for (int k = 0; k < 36; k++) {
-            float u = cu[k % cu.length] + (frac(k * 0.6180339f + 0.13f) - 0.5f) * 0.10f;
-            float up = 0.03f + 0.20f * frac(k * 0.7548776f + 0.31f);
-            float rad = t * (0.04f + 0.09f * frac(k * 0.5698403f + 0.7f));
-            float px = l + w * u, py = level - h * up;
-            dp.setColor(Color.argb(0xE0, Color.red(col), Color.green(col), Color.blue(col)));
-            c.drawCircle(px, py, rad, dp);
-            c.drawCircle(px - rad * 0.3f, py - rad * 0.3f, Math.max(0.8f, rad * 0.28f), hp);
+        // luminance -> colour ramp: dark edge = deep colour, light water = the colour itself
+        float lo = 0.16f, hi = 0.93f;
+        float[] loC = {mix(Color.red(col), 0, 0.60f) / 255f, mix(Color.green(col), 0, 0.60f) / 255f, mix(Color.blue(col), 0, 0.60f) / 255f};
+        float[] hiC = {mix(Color.red(col), 255, 0.25f) / 255f, mix(Color.green(col), 255, 0.25f) / 255f, mix(Color.blue(col), 255, 0.25f) / 255f};
+        float[] m = new float[20];
+        for (int i = 0; i < 3; i++) {
+            float k = (hiC[i] - loC[i]) / (hi - lo);
+            m[i * 5] = k * 0.299f; m[i * 5 + 1] = k * 0.587f; m[i * 5 + 2] = k * 0.114f;
+            m[i * 5 + 4] = (loC[i] - k * lo) * 255f;
         }
-        // a few bubbles inside the liquid
-        Paint bp = new Paint(Paint.ANTI_ALIAS_FLAG);
-        bp.setStyle(Paint.Style.STROKE);
-        bp.setStrokeWidth(Math.max(1f, t * 0.03f));
-        bp.setColor(0x80FFFFFF);
-        for (int k = 0; k < 18; k++) {
-            float px = l + w * frac(k * 0.4142136f + 0.2f);
-            float py = level + h * (0.06f + 0.4f * frac(k * 0.7320508f + 0.4f));
-            c.drawCircle(px, py, t * (0.05f + 0.07f * frac(k * 0.236068f + 0.1f)), bp);
+        m[18] = 1f;
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        p.setColorFilter(new android.graphics.ColorMatrixColorFilter(new android.graphics.ColorMatrix(m)));
+        c.drawBitmap(bm, null, dst, p);
+        // if the picture ends above the bottom of the row, continue with its last colour
+        if (dst.bottom < bottom) {
+            Paint f = new Paint();
+            f.setColor(Color.argb(0xFF, mix(Color.red(col), 0, 0.2f), mix(Color.green(col), 0, 0.2f), mix(Color.blue(col), 0, 0.2f)));
+            c.drawRect(l, dst.bottom - 1f, r, bottom, f);
         }
     }
 
@@ -640,7 +629,7 @@ final class DigitRenderer {
         fp.getFillPath(path, outline);
         c.save();
         c.clipPath(outline);
-        if (!frosted && liquid != 0) drawLiquid(c, x, x + w, y, h, liquid, s);
+        if (!frosted && liquid != 0) drawLiquid(c, outline, x, x + w, y, h, liquid, s);
 
         Paint q = new Paint(Paint.ANTI_ALIAS_FLAG);
         q.setStyle(Paint.Style.STROKE);
