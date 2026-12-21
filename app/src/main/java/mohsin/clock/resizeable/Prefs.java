@@ -21,13 +21,16 @@ final class Prefs {
     static int mode(Context c, int id)  { return sp(c).getInt("mode_" + id, MODE_GLASS); }
     static int color(Context c, int id) { return sp(c).getInt("color_" + id, Color.WHITE); }
     static String font(Context c, int id) { return sp(c).getString("font_" + id, "default"); }
+    /** line thickness 0..100 (50 = normal) */
+    static int thick(Context c, int id) { return sp(c).getInt("thick_" + id, 50); }
+    static float thickFactor(int t) { return 0.55f + 0.9f * Math.max(0, Math.min(100, t)) / 100f; }
     static boolean date(Context c, int id) { return sp(c).getBoolean("date_" + id, true); }
     static boolean weather(Context c, int id) { return sp(c).getBoolean("weather_" + id, false); }
 
-    static void save(Context c, int id, int lines, int mode, int color, String font, boolean date, boolean weather) {
+    static void save(Context c, int id, int lines, int mode, int color, String font, boolean date, boolean weather, int thick) {
         sp(c).edit().putInt("lines_" + id, lines).putInt("mode_" + id, mode)
                 .putInt("color_" + id, color).putString("font_" + id, font)
-                .putBoolean("date_" + id, date).putBoolean("weather_" + id, weather).apply();
+                .putBoolean("date_" + id, date).putBoolean("weather_" + id, weather).putInt("thick_" + id, thick).apply();
     }
 
     // ---- weather cache (shared by all widgets) ----
@@ -49,7 +52,7 @@ final class Prefs {
     static void delete(Context c, int id) {
         sp(c).edit().remove("lines_" + id).remove("mode_" + id)
                 .remove("color_" + id).remove("font_" + id)
-                .remove("date_" + id).remove("weather_" + id).apply();
+                .remove("date_" + id).remove("weather_" + id).remove("thick_" + id).apply();
     }
 
     /** The phone's Material You accent (Android 12+), else a green fallback. */

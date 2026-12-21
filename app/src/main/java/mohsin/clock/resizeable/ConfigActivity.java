@@ -58,6 +58,7 @@ public class ConfigActivity extends AppCompatActivity {
     private int lines, mode, color;
     private String font = "default";
     private boolean showDate, showWeather;
+    private int thick = 50;
     private MaterialSwitch weatherSwitch;
     private ActivityResultLauncher<String> locPermission;
     private float wDp, hDp;
@@ -85,6 +86,7 @@ public class ConfigActivity extends AppCompatActivity {
         mode = Prefs.mode(this, widgetId);
         color = Prefs.color(this, widgetId);
         font = Prefs.font(this, widgetId);
+        thick = Prefs.thick(this, widgetId);
         showDate = Prefs.date(this, widgetId);
         showWeather = Prefs.weather(this, widgetId);
         locPermission = registerForActivityResult(new ActivityResultContracts.RequestPermission(), ok -> {
@@ -149,6 +151,7 @@ public class ConfigActivity extends AppCompatActivity {
         addSection("Style", buildStyle(), true);
         addSection("Font", buildFont(), false);
         addSection("Color", buildColor(), false);
+        addSection("Thickness", buildThickness(), false);
         addSection("Info", buildInfo(), false);
 
         TextView hint = new TextView(this);
@@ -216,6 +219,7 @@ public class ConfigActivity extends AppCompatActivity {
         row.addView(tile(sample(new String[]{"04:46"}, 64, 84, "system"), "System", () -> "system".equals(font), () -> font = "system"), tileLp());
         row.addView(tile(sample(new String[]{"04:46"}, 64, 84, "roboto"), "Roboto", () -> "roboto".equals(font), () -> font = "roboto"), tileLp());
         row.addView(tile(sample(new String[]{"04:46"}, 64, 84, "roboto2"), "Roboto 2", () -> "roboto2".equals(font), () -> font = "roboto2"), tileLp());
+        row.addView(tile(sample(new String[]{"04", "46"}, 84, 84, "led"), "LED", () -> "led".equals(font), () -> font = "led"), tileLp());
         row.addView(tile(sample(new String[]{"04", "46"}, 84, 84, "special"), "Special", () -> "special".equals(font), () -> font = "special"), tileLp());
         row.addView(tile(sample(new String[]{"04", "46"}, 84, 84, "geo"), "Geometric", () -> "geo".equals(font), () -> font = "geo"), tileLp());
         return hs;
@@ -251,6 +255,25 @@ public class ConfigActivity extends AppCompatActivity {
                 }));
         updaters.add(() -> pickDot[0].setCenterColor(mode == Prefs.MODE_SOLID && !isPreset(color) ? color : 0));
         return hs;
+    }
+
+    private View buildThickness() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), 0, dp(20), dp(12));
+        com.google.android.material.slider.Slider sl = new com.google.android.material.slider.Slider(this);
+        sl.setValueFrom(0f);
+        sl.setValueTo(100f);
+        sl.setStepSize(1f);
+        sl.setValue(Math.max(0, Math.min(100, thick)));
+        sl.addOnChangeListener((s2, v, fromUser) -> { thick = Math.round(v); refreshAll(); });
+        TextView hint = new TextView(this);
+        hint.setText("Thin  <->  Thick");
+        hint.setTextColor(onSurface);
+        hint.setTextSize(13);
+        box.addView(sl, new LinearLayout.LayoutParams(-1, -2));
+        box.addView(hint, new LinearLayout.LayoutParams(-2, -2));
+        return box;
     }
 
     private View buildInfo() {
@@ -384,14 +407,14 @@ public class ConfigActivity extends AppCompatActivity {
 
     private void refreshAll() {
         for (Runnable r : updaters) r.run();
-        preview.update(lines, Prefs.style(this, mode, color, true).font(font), wDp, hDp,
+        preview.update(lines, Prefs.style(this, mode, color, true).font(font).thick(Prefs.thickFactor(thick)), wDp, hDp,
                 DigitRenderer.infoFits(wDp, hDp) ? InfoText.lines(this, showDate, showWeather) : new String[0]);
     }
 
     // ---- actions --------------------------------------------------------------------------
 
     private void save() {
-        Prefs.save(this, widgetId, lines, mode, color, font, showDate, showWeather);
+        Prefs.save(this, widgetId, lines, mode, color, font, showDate, showWeather, thick);
         if (showWeather && Prefs.hasLocation(this)) {
             final android.content.Context app = getApplicationContext();
             new Thread(() -> { if (WeatherFetcher.fetch(app)) ClockUpdater.updateAll(app); }).start();

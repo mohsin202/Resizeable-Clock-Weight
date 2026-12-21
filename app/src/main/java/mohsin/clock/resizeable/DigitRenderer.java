@@ -9,6 +9,7 @@ import android.graphics.Paint;
 import android.graphics.Matrix;
 import android.graphics.Path;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
@@ -30,15 +31,19 @@ final class DigitRenderer {
         final int type, color;
         final boolean shadow;
         final boolean system;      // true = the phone's own font, drawn from its outlines
-        final String glyphs;       // "default", "geo" (same digits, constant corner radius), "roboto" or "roboto2"
+        final String glyphs;       // "default", "geo", "roboto", "roboto2", "special" or "led"
+        final float thick;         // line thickness multiplier (1 = normal)
 
-        private Style(int type, int color, boolean shadow, boolean system, String glyphs) {
-            this.type = type; this.color = color; this.shadow = shadow; this.system = system; this.glyphs = glyphs;
+        private Style(int type, int color, boolean shadow, boolean system, String glyphs, float thick) {
+            this.type = type; this.color = color; this.shadow = shadow; this.system = system;
+            this.glyphs = glyphs; this.thick = thick;
         }
-        private Style(int type, int color, boolean shadow) { this(type, color, shadow, false, "default"); }
+        private Style(int type, int color, boolean shadow) { this(type, color, shadow, false, "default", 1f); }
 
         /** same look, with the font chosen in the Customisation screen */
-        Style font(String f) { return new Style(type, color, shadow, "system".equals(f), f == null ? "default" : f); }
+        Style font(String f) { return new Style(type, color, shadow, "system".equals(f), f == null ? "default" : f, thick); }
+        /** same look, with the line thickness multiplier chosen in the Customisation screen */
+        Style thick(float t) { return new Style(type, color, shadow, system, glyphs, t); }
         static Style glass(boolean shadow)  { return new Style(GLASS, 0, shadow); }
         static Style blur(boolean shadow)   { return new Style(BLUR, 0, shadow); }
         static Style outline(boolean shadow) { return new Style(OUTLINE, 0, shadow); }
@@ -192,8 +197,9 @@ final class DigitRenderer {
 
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         float rim = Math.max(1.5f, sd * 0.08f);
+        final boolean glassy = st.type == Style.GLASS || st.type == Style.BLUR;
 
-        if (st.shadow) {
+        if (st.shadow && !glassy) {
             int shadowAlpha = 0x47;
             if (st.type == Style.SOLID) shadowAlpha = Math.round(0x47 * (Color.alpha(st.color) / 255f));
             p.setStyle(Paint.Style.FILL);
@@ -212,7 +218,8 @@ final class DigitRenderer {
             c.drawPath(path, p);
             return;
         }
-        // glass body replaces what is underneath (so the shadow doesn't show through); outline clears it
+        if (glassy) { drawGlassShape(c, path, sd, y, h, st.type == Style.BLUR); return; }
+        // outline clears the inside, only the rim stays
         p.setStyle(Paint.Style.FILL);
         if (st.type == Style.OUTLINE) {
             p.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
@@ -249,7 +256,7 @@ final class DigitRenderer {
         units += 0.16f * (n - 1);
         float cw = w / units;
         float sw = Math.min(0.20f * Math.min(cw, h * 0.8f), cw * 0.3f);
-        sw = Math.max(3f, sw);
+        sw = Math.max(3f, Math.min(sw * st.thick, 0.45f * Math.min(cw, h)));
 
         Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
         stroke.setStyle(Paint.Style.STROKE);
@@ -311,18 +318,133 @@ final class DigitRenderer {
             c.drawPath(shape, edge);
             return;
         }
-        boolean frosted = st.type == Style.BLUR;
-        fill.setShader(new LinearGradient(0f, top, 0f, top + h,
-                frosted ? 0xCCFFFFFF : 0xB0FFFFFF, frosted ? 0x80FFFFFF : 0x30FFFFFF, Shader.TileMode.CLAMP));
-        c.drawPath(shape, fill);
-        fill.setShader(null);
-        edge.setColor(frosted ? 0xB3FFFFFF : 0xE6FFFFFF);
-        c.drawPath(shape, edge);
+        drawGlassShape(c, shape, sw, top, h, st.type == Style.BLUR);
+    }
+
+    /**
+     * Glass look for a filled shape (used by the System, Special and LED fonts): clear glass has an almost
+     * transparent body, a bright edge, a light streak on the upper-left and a soft shade on the lower-right;
+     * blur glass is a milky frosted body with a soft inner glow.
+     */
+    private static void drawGlassShape(Canvas c, Path shape, float t, float top, float h, boolean frosted) {
+        RectF b = new RectF();
+        shape.computeBounds(b, true);
+        Paint f = new Paint(Paint.ANTI_ALIAS_FLAG);
+        f.setStyle(Paint.Style.FILL);
+        f.setShader(new LinearGradient(0f, top, 0f, top + h,
+                frosted ? 0x99FFFFFF : 0x30FFFFFF, frosted ? 0x59FFFFFF : 0x12FFFFFF, Shader.TileMode.CLAMP));
+        c.drawPath(shape, f);
+
+        Paint e = new Paint(Paint.ANTI_ALIAS_FLAG);
+        e.setStyle(Paint.Style.STROKE);
+        e.setStrokeJoin(Paint.Join.ROUND);
+        e.setStrokeWidth(Math.max(1.5f, t * 0.06f));
+        e.setColor(frosted ? 0xB3FFFFFF : 0xE6FFFFFF);
+        c.drawPath(shape, e);
+
+        c.save();
+        c.clipPath(shape);
+        Paint q = new Paint(Paint.ANTI_ALIAS_FLAG);
+        q.setStyle(Paint.Style.STROKE);
+        q.setStrokeJoin(Paint.Join.ROUND);
+        if (frosted) {
+            q.setStrokeWidth(Math.max(2f, t * 0.55f));
+            q.setColor(0x73FFFFFF);
+            q.setMaskFilter(new BlurMaskFilter(Math.max(2f, t * 0.3f), BlurMaskFilter.Blur.NORMAL));
+            c.drawPath(shape, q);
+        } else {
+            q.setStrokeWidth(Math.max(1.5f, t * 0.26f));
+            q.setShader(new LinearGradient(b.left, b.top, b.right, b.bottom,
+                    new int[]{0xCCFFFFFF, 0x00FFFFFF, 0x00FFFFFF, 0x59FFFFFF}, new float[]{0f, 0.45f, 0.65f, 1f},
+                    Shader.TileMode.CLAMP));
+            c.save();
+            c.translate(t * 0.16f, t * 0.16f);
+            c.drawPath(shape, q);
+            c.restore();
+            q.setShader(null);
+            q.setStrokeWidth(Math.max(1.5f, t * 0.2f));
+            q.setColor(0x1F000000);
+            q.setMaskFilter(new BlurMaskFilter(Math.max(1.5f, t * 0.1f), BlurMaskFilter.Blur.NORMAL));
+            c.save();
+            c.translate(-t * 0.2f, -t * 0.2f);
+            c.drawPath(shape, q);
+            c.restore();
+        }
+        c.restore();
+    }
+
+    // ---------------------------------------------------------------- LED (seven-segment) digits
+
+    private static final String[] SEG = {"abcdef", "bc", "abdeg", "abcdg", "bcfg", "acdfg", "acdefg", "abc", "abcdefg", "abcdfg"};
+
+    /** Digit made of 7 bars with pointed ends. Every bar has the same thickness t; only the bars get longer. */
+    private static Path ledDigit(int d, float x0, float y0, float wd, float hd, float t) {
+        Path p = new Path();
+        float g = t * 0.14f;
+        float xl = x0 + t / 2f, xr = x0 + wd - t / 2f;
+        float yt = y0 + t / 2f, yb = y0 + hd - t / 2f, ym = y0 + hd / 2f;
+        String on = SEG[d];
+        if (on.indexOf('a') >= 0) hbar(p, xl + t / 2f + g, xr - t / 2f - g, yt, t);
+        if (on.indexOf('g') >= 0) hbar(p, xl + t / 2f + g, xr - t / 2f - g, ym, t);
+        if (on.indexOf('d') >= 0) hbar(p, xl + t / 2f + g, xr - t / 2f - g, yb, t);
+        if (on.indexOf('f') >= 0) vbar(p, xl, yt + t / 2f + g, ym - t / 2f - g, t);
+        if (on.indexOf('b') >= 0) vbar(p, xr, yt + t / 2f + g, ym - t / 2f - g, t);
+        if (on.indexOf('e') >= 0) vbar(p, xl, ym + t / 2f + g, yb - t / 2f - g, t);
+        if (on.indexOf('c') >= 0) vbar(p, xr, ym + t / 2f + g, yb - t / 2f - g, t);
+        return p;
+    }
+
+    private static void hbar(Path p, float xa, float xb, float yc, float t) {
+        if (xb - xa < t) { float m = (xa + xb) / 2f; xa = m - t / 2f; xb = m + t / 2f; }
+        p.moveTo(xa - t / 2f, yc); p.lineTo(xa, yc - t / 2f); p.lineTo(xb, yc - t / 2f);
+        p.lineTo(xb + t / 2f, yc); p.lineTo(xb, yc + t / 2f); p.lineTo(xa, yc + t / 2f); p.close();
+    }
+
+    private static void vbar(Path p, float xc, float ya, float yb, float t) {
+        if (yb - ya < t) { float m = (ya + yb) / 2f; ya = m - t / 2f; yb = m + t / 2f; }
+        p.moveTo(xc, ya - t / 2f); p.lineTo(xc + t / 2f, ya); p.lineTo(xc + t / 2f, yb);
+        p.lineTo(xc, yb + t / 2f); p.lineTo(xc - t / 2f, yb); p.lineTo(xc - t / 2f, ya); p.close();
+    }
+
+    private static void drawLedRow(Canvas c, String text, float x, float y, float w, float h, Style st) {
+        int n = text.length();
+        float units = 0f;
+        for (int i = 0; i < n; i++) units += text.charAt(i) == ':' ? 0.3f : 1f;
+        units += 0.22f * (n - 1);
+        float cw = w / units;
+        float t = Math.min(0.17f * Math.min(cw, h * 0.7f), 0.3f * cw);
+        t = Math.max(3f, Math.min(t * st.thick, 0.4f * Math.min(cw, h)));
+        float edgeW = Math.max(1.5f, t * 0.05f);
+
+        Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        fill.setStyle(Paint.Style.FILL);
+        Paint edge = new Paint(Paint.ANTI_ALIAS_FLAG);
+        edge.setStyle(Paint.Style.STROKE);
+        edge.setStrokeJoin(Paint.Join.ROUND);
+
+        float cx = x;
+        for (int i = 0; i < n; i++) {
+            char ch = text.charAt(i);
+            float cell = (ch == ':' ? 0.3f : 1f) * cw;
+            Path shape;
+            if (ch == ':') {
+                shape = new Path();
+                float mx = cx + cell / 2f;
+                for (float f : new float[]{0.30f, 0.70f}) {
+                    shape.addRect(mx - t / 2f, y + f * h - t / 2f, mx + t / 2f, y + f * h + t / 2f, Path.Direction.CW);
+                }
+            } else {
+                shape = ledDigit(Math.max(0, Math.min(9, ch - '0')), cx, y, cell, h, t);
+            }
+            paintSpecial(c, shape, fill, edge, t, y, h, st);
+            cx += cell + 0.22f * cw;
+        }
     }
 
     private static void drawRow(Canvas c, String text, float x, float y, float w, float h, Style st) {
         if (st.system) { drawSystemRow(c, text, x, y, w, h, st); return; }
         if ("special".equals(st.glyphs)) { drawSpecialRow(c, text, x, y, w, h, st); return; }
+        if ("led".equals(st.glyphs)) { drawLedRow(c, text, x, y, w, h, st); return; }
         int digits = 0, colons = 0;
         for (int i = 0; i < text.length(); i++) {
             if (text.charAt(i) == ':') colons++; else digits++;
@@ -331,6 +453,7 @@ final class DigitRenderer {
         float u = w / total;                                   // outer width of one digit
         float s = 0.13f * (float) Math.sqrt(u * h);            // stroke width
         s = Math.max(3f, Math.min(s, Math.min(0.27f * u, 0.27f * h)));
+        s = Math.max(3f, Math.min(s * st.thick, 0.45f * Math.min(u, h)));
         float wd = Math.max(1f, u - s);                        // skeleton box of a digit
         float ht = Math.max(1f, h - s);
         float r = 0.5f * Math.min(wd, ht * 0.5f);              // corner radius
