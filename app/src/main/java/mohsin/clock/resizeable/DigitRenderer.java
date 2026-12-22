@@ -221,7 +221,7 @@ final class DigitRenderer {
             c.drawPath(path, p);
             return;
         }
-        if (glassy) { drawGlassShape(c, path, sd, y, h, st.type == Style.BLUR, st.liquid); return; }
+        if (glassy) { drawGlassShape(c, path, sd, y, h, st.type == Style.BLUR, st.liquid, x, x + w); return; }
         // outline clears the inside, only the rim stays
         p.setStyle(Paint.Style.FILL);
         if (st.type == Style.OUTLINE) {
@@ -293,12 +293,12 @@ final class DigitRenderer {
                 try { ok = shape.op(raw, new Path(), Path.Op.UNION); } catch (Throwable t) { ok = false; }
                 if (!ok) { shape.reset(); shape.addPath(raw); }
             }
-            paintSpecial(c, shape, fill, edge, sw, y, h, st);
+            paintSpecial(c, shape, fill, edge, sw, y, h, st, x, x + w);
             cx += cellW + 0.16f * cw;
         }
     }
 
-    private static void paintSpecial(Canvas c, Path shape, Paint fill, Paint edge, float sw, float top, float h, Style st) {
+    private static void paintSpecial(Canvas c, Path shape, Paint fill, Paint edge, float sw, float top, float h, Style st, float rowL, float rowR) {
         if (st.type == Style.SOLID) {
             if (st.shadow) {
                 int a = Math.round(0x40 * (Color.alpha(st.color) / 255f));
@@ -321,7 +321,7 @@ final class DigitRenderer {
             c.drawPath(shape, edge);
             return;
         }
-        drawGlassShape(c, shape, sw, top, h, st.type == Style.BLUR, st.liquid);
+        drawGlassShape(c, shape, sw, top, h, st.type == Style.BLUR, st.liquid, rowL, rowR);
     }
 
     /**
@@ -329,7 +329,7 @@ final class DigitRenderer {
      * transparent body, a bright edge, a light streak on the upper-left and a soft shade on the lower-right;
      * blur glass is a milky frosted body with a soft inner glow.
      */
-    private static void drawGlassShape(Canvas c, Path shape, float t, float top, float h, boolean frosted, int liquid) {
+    private static void drawGlassShape(Canvas c, Path shape, float t, float top, float h, boolean frosted, int liquid, float rowL, float rowR) {
         RectF b = new RectF();
         shape.computeBounds(b, true);
         Paint f = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -347,7 +347,7 @@ final class DigitRenderer {
 
         c.save();
         c.clipPath(shape);
-        if (!frosted && liquid != 0) drawLiquid(c, shape, b.left, b.right, top, h, liquid, t);
+        if (!frosted && liquid != 0) drawLiquid(c, shape, rowL, rowR, top, h, liquid, t);
         Paint q = new Paint(Paint.ANTI_ALIAS_FLAG);
         q.setStyle(Paint.Style.STROKE);
         q.setStrokeJoin(Paint.Join.ROUND);
@@ -501,7 +501,7 @@ final class DigitRenderer {
             } else {
                 shape = ledDigit(Math.max(0, Math.min(9, ch - '0')), cx, y, cell, h, t);
             }
-            paintSpecial(c, shape, fill, edge, t, y, h, st);
+            paintSpecial(c, shape, fill, edge, t, y, h, st, x, x + w);
             cx += cell + 0.22f * cw;
         }
     }
