@@ -106,7 +106,8 @@ final class ClockUpdater {
         String[] rows = rows(c, lines);
         DigitRenderer.Style st = Prefs.style(c, Prefs.mode(c, id), Prefs.color(c, id), true).font(Prefs.font(c, id))
                 .thick(Prefs.thickFactor(Prefs.thick(c, id)))
-                .liquid(Prefs.liquid(c, id));
+                .liquid(Prefs.liquid(c, id))
+                .wave(Prefs.wave(c, id));
         String[] info = DigitRenderer.infoFits(size[0], size[1])
                 ? InfoText.lines(c, Prefs.date(c, id), Prefs.weather(c, id)) : new String[0];
         DigitRenderer.initWave(c);

@@ -60,6 +60,7 @@ public class ConfigActivity extends AppCompatActivity {
     private boolean showDate, showWeather;
     private int thick = 50;
     private int liquid = 0xFF5AA9E6;
+    private int wave = 0;
     private static final int[] LIQ = {0xFF5AA9E6, 0xFFF08A00, 0xFFE53935, 0xFFEC407A, 0xFF8E24AA, 0xFF3F51B5, 0xFF1E88E5, 0xFF00ACC1, 0xFF43A047, 0xFFC0CA33, 0xFFFFD600, 0xFF6D4C41};
     private static final String[] LIQ_NAMES = {"Water", "Orange", "Red", "Pink", "Purple", "Indigo", "Blue", "Cyan", "Green", "Lime", "Yellow", "Brown"};
     private static boolean isLiq(int c) { for (int v : LIQ) if (v == c) return true; return false; }
@@ -93,6 +94,7 @@ public class ConfigActivity extends AppCompatActivity {
         DigitRenderer.initWave(this);
         thick = Prefs.thick(this, widgetId);
         liquid = Prefs.liquid(this, widgetId);
+        wave = Prefs.wave(this, widgetId);
         showDate = Prefs.date(this, widgetId);
         showWeather = Prefs.weather(this, widgetId);
         locPermission = registerForActivityResult(new ActivityResultContracts.RequestPermission(), ok -> {
@@ -282,7 +284,20 @@ public class ConfigActivity extends AppCompatActivity {
                     liquid = c | 0xFF000000; refreshAll();
                 }));
         updaters.add(() -> pickDot[0].setCenterColor(liquid != 0 && !isLiq(liquid) ? liquid : 0));
-        return hs;
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(hs);
+        HorizontalScrollView hs2 = new HorizontalScrollView(this);
+        hs2.setHorizontalScrollBarEnabled(false);
+        LinearLayout wrow = new LinearLayout(this);
+        wrow.setPadding(dp(12), 0, dp(12), dp(16));
+        hs2.addView(wrow);
+        int thumbCol = liquid != 0 ? liquid : 0xFF5AA9E6;
+        wrow.addView(tile(DigitRenderer.waveThumb(0, thumbCol, dp(96), dp(96)), "wave 1", () -> wave == 0, () -> wave = 0), tileLp());
+        wrow.addView(tile(DigitRenderer.waveThumb(1, thumbCol, dp(96), dp(96)), "wave 2", () -> wave == 1, () -> wave = 1), tileLp());
+        box.addView(hs2);
+        return box;
     }
 
     private View buildThickness() {
@@ -435,14 +450,14 @@ public class ConfigActivity extends AppCompatActivity {
 
     private void refreshAll() {
         for (Runnable r : updaters) r.run();
-        preview.update(lines, Prefs.style(this, mode, color, true).font(font).thick(Prefs.thickFactor(thick)).liquid(liquid), wDp, hDp,
+        preview.update(lines, Prefs.style(this, mode, color, true).font(font).thick(Prefs.thickFactor(thick)).liquid(liquid).wave(wave), wDp, hDp,
                 DigitRenderer.infoFits(wDp, hDp) ? InfoText.lines(this, showDate, showWeather) : new String[0]);
     }
 
     // ---- actions --------------------------------------------------------------------------
 
     private void save() {
-        Prefs.save(this, widgetId, lines, mode, color, font, showDate, showWeather, thick, liquid);
+        Prefs.save(this, widgetId, lines, mode, color, font, showDate, showWeather, thick, liquid, wave);
         if (showWeather && Prefs.hasLocation(this)) {
             final android.content.Context app = getApplicationContext();
             new Thread(() -> { if (WeatherFetcher.fetch(app)) ClockUpdater.updateAll(app); }).start();

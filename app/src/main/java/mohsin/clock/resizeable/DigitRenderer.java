@@ -34,19 +34,21 @@ final class DigitRenderer {
         final String glyphs;       // "default", "geo", "roboto", "roboto2", "special" or "led"
         final float thick;         // line thickness multiplier (1 = normal)
         final int liquid;          // colour of the liquid inside clear Glass digits (0 = none)
+        final int wave;            // which wave picture the liquid uses (0 = wave 1, 1 = wave 2)
 
-        private Style(int type, int color, boolean shadow, boolean system, String glyphs, float thick, int liquid) {
+        private Style(int type, int color, boolean shadow, boolean system, String glyphs, float thick, int liquid, int wave) {
             this.type = type; this.color = color; this.shadow = shadow; this.system = system;
-            this.glyphs = glyphs; this.thick = thick; this.liquid = liquid;
+            this.glyphs = glyphs; this.thick = thick; this.liquid = liquid; this.wave = wave;
         }
-        private Style(int type, int color, boolean shadow) { this(type, color, shadow, false, "default", 1f, 0); }
+        private Style(int type, int color, boolean shadow) { this(type, color, shadow, false, "default", 1f, 0, 0); }
 
         /** same look, with the font chosen in the Customisation screen */
-        Style font(String f) { return new Style(type, color, shadow, "system".equals(f), f == null ? "default" : f, thick, liquid); }
+        Style font(String f) { return new Style(type, color, shadow, "system".equals(f), f == null ? "default" : f, thick, liquid, wave); }
         /** same look, with the line thickness multiplier chosen in the Customisation screen */
-        Style thick(float t) { return new Style(type, color, shadow, system, glyphs, t, liquid); }
+        Style thick(float t) { return new Style(type, color, shadow, system, glyphs, t, liquid, wave); }
         /** liquid colour (ARGB) shown inside clear Glass digits; 0 = empty glass */
-        Style liquid(int c) { return new Style(type, color, shadow, system, glyphs, thick, c); }
+        Style liquid(int c) { return new Style(type, color, shadow, system, glyphs, thick, c, wave); }
+        Style wave(int w) { return new Style(type, color, shadow, system, glyphs, thick, liquid, w); }
         static Style glass(boolean shadow)  { return new Style(GLASS, 0, shadow); }
         static Style blur(boolean shadow)   { return new Style(BLUR, 0, shadow); }
         static Style outline(boolean shadow) { return new Style(OUTLINE, 0, shadow); }
@@ -221,7 +223,7 @@ final class DigitRenderer {
             c.drawPath(path, p);
             return;
         }
-        if (glassy) { drawGlassShape(c, path, sd, y, h, st.type == Style.BLUR, st.liquid, x, x + w); return; }
+        if (glassy) { drawGlassShape(c, path, sd, y, h, st.type == Style.BLUR, st.liquid, x, x + w, st.wave); return; }
         // outline clears the inside, only the rim stays
         p.setStyle(Paint.Style.FILL);
         if (st.type == Style.OUTLINE) {
@@ -321,7 +323,7 @@ final class DigitRenderer {
             c.drawPath(shape, edge);
             return;
         }
-        drawGlassShape(c, shape, sw, top, h, st.type == Style.BLUR, st.liquid, rowL, rowR);
+        drawGlassShape(c, shape, sw, top, h, st.type == Style.BLUR, st.liquid, rowL, rowR, st.wave);
     }
 
     /**
@@ -329,7 +331,7 @@ final class DigitRenderer {
      * transparent body, a bright edge, a light streak on the upper-left and a soft shade on the lower-right;
      * blur glass is a milky frosted body with a soft inner glow.
      */
-    private static void drawGlassShape(Canvas c, Path shape, float t, float top, float h, boolean frosted, int liquid, float rowL, float rowR) {
+    private static void drawGlassShape(Canvas c, Path shape, float t, float top, float h, boolean frosted, int liquid, float rowL, float rowR, int wave) {
         RectF b = new RectF();
         shape.computeBounds(b, true);
         Paint f = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -347,7 +349,7 @@ final class DigitRenderer {
 
         c.save();
         c.clipPath(shape);
-        if (!frosted && liquid != 0) drawLiquid(c, shape, rowL, rowR, top, h, liquid, t);
+        if (!frosted && liquid != 0) drawLiquid(c, shape, rowL, rowR, top, h, liquid, t, wave);
         Paint q = new Paint(Paint.ANTI_ALIAS_FLAG);
         q.setStyle(Paint.Style.STROKE);
         q.setStrokeJoin(Paint.Join.ROUND);
@@ -378,42 +380,24 @@ final class DigitRenderer {
     }
 
 
-    private static Bitmap waveBmp;
+    private static final Bitmap[] WAVES = new Bitmap[2];
+    private static final String[] WAVE_FILES = {"wave1.png", "wave2.png"};
+    private static final float[] WAVE_ANCHOR = {0.255f, 0.54f};   // where the water surface is in the picture (fraction of its height)
+    private static final float[] WAVE_LEVEL = {0.46f, 0.56f};     // where it is put in the row (fraction of the row height)
 
-    /** Loads the wave picture (assets/wave.png) once; call before rendering a Glass style with liquid. */
+    /** Loads the wave pictures (assets/wave1.png, wave2.png) once. */
     static synchronized void initWave(android.content.Context ctx) {
-        if (waveBmp != null || ctx == null) return;
-        try (java.io.InputStream in = ctx.getApplicationContext().getAssets().open("wave.png")) {
-            waveBmp = android.graphics.BitmapFactory.decodeStream(in);
-        } catch (Throwable ignored) { }
+        if (ctx == null) return;
+        for (int i = 0; i < WAVES.length; i++) {
+            if (WAVES[i] != null) continue;
+            try (java.io.InputStream in = ctx.getApplicationContext().getAssets().open(WAVE_FILES[i])) {
+                WAVES[i] = android.graphics.BitmapFactory.decodeStream(in);
+            } catch (Throwable ignored) { }
+        }
     }
 
-    /**
-     * Liquid inside clear glass: ONE wave picture laid across the whole row and seen through every digit.
-     * The picture is re-coloured to the chosen colour (dark edge, light foam and bubbles keep their look).
-     * The caller has already clipped the canvas to the glass.
-     */
-    private static void drawLiquid(Canvas c, Path region, float l, float r, float top, float h, int col, float t) {
-        float w = Math.max(1f, r - l);
-        float level = top + h * 0.46f;
-        float bottom = top + h + 2f;
-        Bitmap bm = waveBmp;
-        if (bm == null) {
-            Paint f = new Paint(Paint.ANTI_ALIAS_FLAG);
-            f.setShader(new LinearGradient(0f, level, 0f, bottom,
-                    Color.argb(0xE6, Color.red(col), Color.green(col), Color.blue(col)),
-                    Color.argb(0xF5, mix(Color.red(col), 0, 0.3f), mix(Color.green(col), 0, 0.3f), mix(Color.blue(col), 0, 0.3f)),
-                    Shader.TileMode.CLAMP));
-            c.drawRect(l, level, r, bottom, f);
-            return;
-        }
-        // picture geometry: the wave centre (source y = 280 of 1100) sits on the water level
-        float xs = w / bm.getWidth();
-        float ys = Math.max(xs * 0.8f, (bottom - level) / (bm.getHeight() * 0.59f));
-        float dTop = level - bm.getHeight() * 0.255f * ys;
-        RectF dst = new RectF(l, dTop, r, dTop + bm.getHeight() * ys);
-
-        // luminance -> colour ramp: dark edge = deep colour, light water = the colour itself
+    /** luminance -> colour ramp: dark edge = deep colour, light water = the colour itself */
+    private static android.graphics.ColorMatrixColorFilter waveFilter(int col) {
         float lo = 0.16f, hi = 0.93f;
         float[] loC = {mix(Color.red(col), 0, 0.60f) / 255f, mix(Color.green(col), 0, 0.60f) / 255f, mix(Color.blue(col), 0, 0.60f) / 255f};
         float[] hiC = {mix(Color.red(col), 255, 0.25f) / 255f, mix(Color.green(col), 255, 0.25f) / 255f, mix(Color.blue(col), 255, 0.25f) / 255f};
@@ -424,10 +408,56 @@ final class DigitRenderer {
             m[i * 5 + 4] = (loC[i] - k * lo) * 255f;
         }
         m[18] = 1f;
+        return new android.graphics.ColorMatrixColorFilter(new android.graphics.ColorMatrix(m));
+    }
+
+    /** small picture of a wave in the chosen colour, for the choice tiles in the Customisation screen */
+    static Bitmap waveThumb(int wave, int col, int w, int h) {
+        Bitmap out = Bitmap.createBitmap(Math.max(1, w), Math.max(1, h), Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(out);
+        Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        bg.setColor(0xFFE9EEF0);
+        c.drawRoundRect(new RectF(0, 0, w, h), h * 0.12f, h * 0.12f, bg);
+        Bitmap bm = WAVES[Math.max(0, Math.min(1, wave))];
+        if (bm == null) return out;
+        Path clip = new Path();
+        clip.addRoundRect(new RectF(0, 0, w, h), h * 0.12f, h * 0.12f, Path.Direction.CW);
+        c.clipPath(clip);
+        float sc = w / (float) bm.getWidth();
+        float top = h * 0.45f - bm.getHeight() * WAVE_ANCHOR[Math.max(0, Math.min(1, wave))] * sc;
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-        p.setColorFilter(new android.graphics.ColorMatrixColorFilter(new android.graphics.ColorMatrix(m)));
+        p.setColorFilter(waveFilter(col));
+        c.drawBitmap(bm, null, new RectF(0, top, w, top + bm.getHeight() * sc), p);
+        return out;
+    }
+
+    /**
+     * Liquid inside clear glass: ONE wave picture laid across the whole row and seen through every digit.
+     * The picture is re-coloured to the chosen colour. The caller has already clipped the canvas to the glass.
+     */
+    private static void drawLiquid(Canvas c, Path region, float l, float r, float top, float h, int col, float t, int wave) {
+        int wi = Math.max(0, Math.min(1, wave));
+        float w = Math.max(1f, r - l);
+        float level = top + h * WAVE_LEVEL[wi];
+        float bottom = top + h + 2f;
+        Bitmap bm = WAVES[wi];
+        if (bm == null) {
+            Paint f = new Paint(Paint.ANTI_ALIAS_FLAG);
+            f.setShader(new LinearGradient(0f, level, 0f, bottom,
+                    Color.argb(0xE6, Color.red(col), Color.green(col), Color.blue(col)),
+                    Color.argb(0xF5, mix(Color.red(col), 0, 0.3f), mix(Color.green(col), 0, 0.3f), mix(Color.blue(col), 0, 0.3f)),
+                    Shader.TileMode.CLAMP));
+            c.drawRect(l, level, r, bottom, f);
+            return;
+        }
+        float anchor = WAVE_ANCHOR[wi];
+        float xs = w / bm.getWidth();
+        float ys = Math.max(xs * 0.8f, (bottom - level) / (bm.getHeight() * (1f - anchor)) * 1.02f);
+        float dTop = level - bm.getHeight() * anchor * ys;
+        RectF dst = new RectF(l, dTop, r, dTop + bm.getHeight() * ys);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        p.setColorFilter(waveFilter(col));
         c.drawBitmap(bm, null, dst, p);
-        // if the picture ends above the bottom of the row, continue with its last colour
         if (dst.bottom < bottom) {
             Paint f = new Paint();
             f.setColor(Color.argb(0xFF, mix(Color.red(col), 0, 0.2f), mix(Color.green(col), 0, 0.2f), mix(Color.blue(col), 0, 0.2f)));
@@ -580,7 +610,7 @@ final class DigitRenderer {
         }
 
         if (st.type == Style.GLASS || st.type == Style.BLUR) {
-            drawGlass(c, path, p, s, rim, x, y, w, h, st.type == Style.BLUR, st.liquid);
+            drawGlass(c, path, p, s, rim, x, y, w, h, st.type == Style.BLUR, st.liquid, st.wave);
             return;
         }
 
@@ -604,7 +634,7 @@ final class DigitRenderer {
      * (A widget cannot see what is behind it, so refraction and a real blur of the wallpaper are imitated.)
      */
     private static void drawGlass(Canvas c, Path path, Paint p, float s, float rim,
-                                  float x, float y, float w, float h, boolean frosted, int liquid) {
+                                  float x, float y, float w, float h, boolean frosted, int liquid, int wave) {
         // edge
         p.setStrokeWidth(s);
         p.setColor(frosted ? 0xA6FFFFFF : 0x1FFFFFFF);
@@ -629,7 +659,7 @@ final class DigitRenderer {
         fp.getFillPath(path, outline);
         c.save();
         c.clipPath(outline);
-        if (!frosted && liquid != 0) drawLiquid(c, outline, x, x + w, y, h, liquid, s);
+        if (!frosted && liquid != 0) drawLiquid(c, outline, x, x + w, y, h, liquid, s, wave);
 
         Paint q = new Paint(Paint.ANTI_ALIAS_FLAG);
         q.setStyle(Paint.Style.STROKE);
